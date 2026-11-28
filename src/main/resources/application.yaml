@@ -56,6 +56,10 @@ app:
   api:
     enabled: false
 
-  # No transport adapter is shipped. Enable only after trusted tenant/role provisioning.
+  # Enable only after trusted tenant/role and broker/topic provisioning.
   outbox:
     enabled: false
+    kafka:
+      enabled: false
+    consumer:
+      enabled: false

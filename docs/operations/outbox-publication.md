@@ -1,12 +1,13 @@
 # Outbox worker operations
 
-[Development design](../development/outbox-publication.md) | [Database operations](database.md)
+[Development design](../development/outbox-publication.md) | [Database operations](database.md) | [Kafka outbox](kafka-outbox.md)
 
 ## Current activation boundary
 
-The worker is disabled by default. No real transport adapter is shipped. Do not turn
-it on merely to drain persistent local events: without an explicit adapter startup
-fails. Deterministic adapters exist only in tests and must not be promoted to runtime.
+The worker and Kafka transport are disabled by default. The opt-in Kafka adapter is
+available, but it does not provision brokers, topics, ACLs, credentials, or database
+roles. Do not enable it against a populated or unapproved environment. Deterministic
+adapters exist only in tests and must not be promoted to runtime.
 No persistent database or Keycloak changes were performed by this implementation.
 
 ## Migration and least privilege
@@ -105,7 +106,7 @@ Mutable transaction tenant settings protect normal application flows but cannot
 isolate tenants from arbitrary SQL execution as the worker role. The allowlist is
 application-level authorization. The dedicated role limits the available operations.
 
-Before a real broker adapter is enabled, verify durable acknowledgment, timeout and
+Before the Kafka adapter is enabled, verify durable acknowledgment, timeout and
 interruption behavior, destination authorization, TLS/credentials, stable event IDs,
 consumer deduplication, shutdown, monitoring, rate limits, and controlled failure tests.
 Production deployment and local activation require separate authorization.

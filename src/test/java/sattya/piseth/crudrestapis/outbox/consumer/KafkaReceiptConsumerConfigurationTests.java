@@ -1,0 +1,74 @@
+package sattya.piseth.crudrestapis.outbox.consumer;
+
+import java.time.Duration;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.listener.ContainerProperties;
+import sattya.piseth.crudrestapis.outbox.kafka.KafkaOutboxConfiguration;
+import tools.jackson.databind.ObjectMapper;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+class KafkaReceiptConsumerConfigurationTests {
+    private final ApplicationContextRunner context = new ApplicationContextRunner()
+            .withUserConfiguration(KafkaReceiptConsumerConfiguration.class)
+            .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
+            .withBean(ObjectMapper.class, ObjectMapper::new)
+            .withBean(KafkaTopicMetadataVerifier.class, () -> mock(KafkaTopicMetadataVerifier.class));
+
+    @Test
+    void consumerConfigurationIsAbsentUnlessExplicitlyEnabled() {
+        context.run(application -> assertThat(application)
+                .doesNotHaveBean("outboxReceiptKafkaListenerContainerFactory"));
+    }
+
+    @Test
+    void enabledConsumerUsesManualImmediateSynchronousOrderedCommits() {
+        context.withPropertyValues("app.outbox.consumer.enabled=true",
+                        "app.outbox.consumer.kafka.bootstrap-servers=localhost:9092",
+                        "app.outbox.consumer.kafka.security.protocol=PLAINTEXT",
+                        "app.outbox.consumer.group-id=notification-created-receipt-v1",
+                        "app.outbox.consumer.source-topic=notification-events-v1",
+                        "app.outbox.consumer.quarantine.kafka.bootstrap-servers=localhost:9092",
+                        "app.outbox.consumer.quarantine.kafka.security.protocol=PLAINTEXT",
+                        "app.outbox.consumer.quarantine.topic=notification-events-quarantine")
+                .run(application -> {
+                    assertThat(application).hasNotFailed();
+                    var factory = application.getBean("outboxReceiptKafkaListenerContainerFactory",
+                            ConcurrentKafkaListenerContainerFactory.class);
+                    var properties = factory.getContainerProperties();
+                    assertThat(properties.getAckMode()).isEqualTo(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
+                    assertThat(properties.isAsyncAcks()).isFalse();
+                    assertThat(properties.isSyncCommits()).isTrue();
+                    assertThat(properties.getSyncCommitTimeout()).isEqualTo(Duration.ofSeconds(5));
+                });
+    }
+
+    @Test
+    void producerAndConsumerCannotConfigureDifferentV1SourceTopics() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(KafkaReceiptConsumerConfiguration.class, KafkaOutboxConfiguration.class)
+                .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
+                .withBean(ObjectMapper.class, ObjectMapper::new)
+                .withBean(KafkaTopicMetadataVerifier.class, () -> mock(KafkaTopicMetadataVerifier.class))
+                .withPropertyValues("app.outbox.enabled=true", "app.outbox.kafka.enabled=true",
+                        "app.outbox.kafka.bootstrap-servers=localhost:9092",
+                        "app.outbox.kafka.security.protocol=PLAINTEXT",
+                        "app.outbox.kafka.routes[0].event-type=notification.created",
+                        "app.outbox.kafka.routes[0].schema-version=1",
+                        "app.outbox.kafka.routes[0].topic=producer-topic",
+                        "app.outbox.consumer.enabled=true",
+                        "app.outbox.consumer.kafka.bootstrap-servers=localhost:9092",
+                        "app.outbox.consumer.kafka.security.protocol=PLAINTEXT",
+                        "app.outbox.consumer.group-id=notification-created-receipt-v1",
+                        "app.outbox.consumer.source-topic=consumer-topic",
+                        "app.outbox.consumer.quarantine.kafka.bootstrap-servers=localhost:9092",
+                        "app.outbox.consumer.quarantine.kafka.security.protocol=PLAINTEXT",
+                        "app.outbox.consumer.quarantine.topic=quarantine-topic")
+                .run(application -> assertThat(application.getStartupFailure())
+                        .hasRootCauseMessage("Receipt source topic does not match the configured notification.created v1 producer route"));
+    }
+}
