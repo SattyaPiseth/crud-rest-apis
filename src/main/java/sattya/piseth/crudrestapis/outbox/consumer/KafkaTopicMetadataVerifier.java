@@ -27,8 +27,10 @@ public final class KafkaTopicMetadataVerifier implements AutoCloseable {
         try {
             source = createAdmin(sourceSettings.bootstrapServers(), sourceSettings.securityProtocol(),
                     sourceSettings.securityProperties());
+            verifying = "quarantine";
             quarantine = createAdmin(quarantineSettings.bootstrapServers(), quarantineSettings.securityProtocol(),
                     quarantineSettings.securityProperties());
+            verifying = "source";
             verifyTopic(source, sourceSettings.sourceTopic());
             verifying = "quarantine";
             verifyTopic(quarantine, quarantineSettings.topic());

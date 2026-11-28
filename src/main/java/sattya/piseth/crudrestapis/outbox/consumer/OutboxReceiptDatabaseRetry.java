@@ -50,12 +50,13 @@ final class OutboxReceiptDatabaseRetry {
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(millis);
         long remaining;
         while ((remaining = deadline - System.nanoTime()) > 0) {
-            if (Thread.interrupted()) {
-                Thread.currentThread().interrupt();
-                throw new ReceiptDatabaseUnavailableException();
-            }
+            checkInterrupted();
             LockSupport.parkNanos(remaining);
         }
+        checkInterrupted();
+    }
+
+    private static void checkInterrupted() {
         if (Thread.interrupted()) {
             Thread.currentThread().interrupt();
             throw new ReceiptDatabaseUnavailableException();

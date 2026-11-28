@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.mock.env.MockEnvironment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -48,13 +49,92 @@ class OutboxReceiptDatabaseRetryTests {
         verify(integrityStore, times(1)).record(envelope);
     }
 
+    @Test
+    void retriesRecognizedSqlStatesAndSpringTransientExceptions() {
+        for (var state : new String[]{"08006", "40001", "55P03", "57P01", "53300", "57014"}) {
+            var store = mock(OutboxReceiptStore.class);
+            var envelope = envelope();
+            when(store.record(envelope)).thenThrow(new DataAccessResourceFailureException("transient",
+                            new SQLException("temporary", state)))
+                    .thenReturn(OutboxReceiptStore.ReceiptResult.CREATED);
+
+            assertThat(OutboxReceiptDatabaseRetry.record(store, envelope, settings(2, "1ms", "2ms"),
+                    new OutboxConsumerMetrics(new SimpleMeterRegistry())))
+                    .isEqualTo(OutboxReceiptStore.ReceiptResult.CREATED);
+            verify(store, times(2)).record(envelope);
+        }
+
+        var transientStore = mock(OutboxReceiptStore.class);
+        var envelope = envelope();
+        when(transientStore.record(envelope)).thenThrow(new TransientDataAccessResourceException("transient"))
+                .thenReturn(OutboxReceiptStore.ReceiptResult.CREATED);
+        assertThat(OutboxReceiptDatabaseRetry.record(transientStore, envelope, settings(2, "1ms", "2ms"),
+                new OutboxConsumerMetrics(new SimpleMeterRegistry())))
+                .isEqualTo(OutboxReceiptStore.ReceiptResult.CREATED);
+        verify(transientStore, times(2)).record(envelope);
+    }
+
+    @Test
+    void rejectsUnknownSqlStatesAndRestoresInterruptStatusDuringBackoff() {
+        var envelope = envelope();
+        var nonTransient = mock(OutboxReceiptStore.class);
+        var databaseFailure = new DataAccessResourceFailureException("constraint",
+                new SQLException("invalid data", "22000"));
+        when(nonTransient.record(envelope)).thenThrow(databaseFailure);
+        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.record(nonTransient, envelope,
+                settings(3, "1ms", "2ms"), new OutboxConsumerMetrics(new SimpleMeterRegistry())))
+                .isSameAs(databaseFailure);
+        verify(nonTransient, times(1)).record(envelope);
+
+        var missingSqlState = mock(OutboxReceiptStore.class);
+        when(missingSqlState.record(envelope)).thenThrow(new DataAccessResourceFailureException(
+                "connection failure", new SQLException("unknown state")));
+        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.record(missingSqlState, envelope,
+                settings(3, "1ms", "2ms"), new OutboxConsumerMetrics(new SimpleMeterRegistry())))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+
+        var noCause = mock(OutboxReceiptStore.class);
+        when(noCause.record(envelope)).thenThrow(new DataAccessResourceFailureException("no nested cause"));
+        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.record(noCause, envelope,
+                settings(3, "1ms", "2ms"), new OutboxConsumerMetrics(new SimpleMeterRegistry())))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+
+        Throwable deepCause = new SQLException("unknown after bounded traversal", "22000");
+        for (int depth = 0; depth < 10; depth++) deepCause = new IllegalStateException("nested", deepCause);
+        var deeplyNested = mock(OutboxReceiptStore.class);
+        when(deeplyNested.record(envelope)).thenThrow(new DataAccessResourceFailureException("wrapped", deepCause));
+        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.record(deeplyNested, envelope,
+                settings(3, "1ms", "2ms"), new OutboxConsumerMetrics(new SimpleMeterRegistry())))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+
+        var interrupted = mock(OutboxReceiptStore.class);
+        when(interrupted.record(envelope)).thenThrow(new DataAccessResourceFailureException(
+                "connection interrupted", new SQLException("connection reset", "08006")));
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.record(interrupted, envelope,
+                    settings(2, "1s", "2s"), new OutboxConsumerMetrics(new SimpleMeterRegistry())))
+                    .isInstanceOf(ReceiptDatabaseUnavailableException.class);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        verify(interrupted, times(1)).record(envelope);
+    }
+
     private static KafkaReceiptConsumerSettings settings(int attempts) {
+        return settings(attempts, "250ms", "2s");
+    }
+
+    private static KafkaReceiptConsumerSettings settings(int attempts, String initialBackoff, String maxBackoff) {
         var environment = new MockEnvironment()
                 .withProperty("app.outbox.consumer.kafka.bootstrap-servers", "localhost:9092")
                 .withProperty("app.outbox.consumer.kafka.security.protocol", "PLAINTEXT")
                 .withProperty("app.outbox.consumer.group-id", "notification-created-receipt-v1")
                 .withProperty("app.outbox.consumer.source-topic", "notification-events-v1")
-                .withProperty("app.outbox.consumer.database-retry-attempts", Integer.toString(attempts));
+                .withProperty("app.outbox.consumer.database-retry-attempts", Integer.toString(attempts))
+                .withProperty("app.outbox.consumer.database-retry-initial-backoff", initialBackoff)
+                .withProperty("app.outbox.consumer.database-retry-max-backoff", maxBackoff);
         return KafkaReceiptConsumerSettings.from(environment);
     }
 

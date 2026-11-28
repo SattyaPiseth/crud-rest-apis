@@ -91,7 +91,7 @@ record KafkaQuarantineSettings(List<String> bootstrapServers, String securityPro
     }
 
     boolean acceptsFailureCode(String code) {
-        return FAILURE_CODES.contains(code);
+        return code != null && FAILURE_CODES.contains(code);
     }
 
     private static int positiveInt(Environment environment, String name, int fallback) {
@@ -103,7 +103,8 @@ record KafkaQuarantineSettings(List<String> bootstrapServers, String securityPro
     private static Duration duration(Environment environment, String name, String fallback) {
         try {
             var value = DurationStyle.detectAndParse(environment.getProperty(name, fallback));
-            if (value.isNegative() || value.isZero() || value.compareTo(Duration.ofDays(1)) > 0) throw invalid();
+            if (value.isNegative() || value.isZero() || value.toMillis() < 1
+                    || value.compareTo(Duration.ofDays(1)) > 0) throw invalid();
             return value;
         } catch (RuntimeException _) {
             throw invalid();

@@ -42,10 +42,15 @@ record OutboxReceiptSettings(List<UUID> tenants, String producerId, String consu
         try {
             var uri = URI.create(jdbcUrl.substring("jdbc:".length()));
             var lower = jdbcUrl.toLowerCase(Locale.ROOT);
-            if (uri.getUserInfo() != null || lower.matches(".*[?&](user|password)=.*")) throw invalid();
+            if (uri.getUserInfo() != null || containsCredentialQueryParameter(lower)) throw invalid();
         } catch (RuntimeException _) {
             throw invalid();
         }
+    }
+
+    private static boolean containsCredentialQueryParameter(String lowerJdbcUrl) {
+        return lowerJdbcUrl.contains("?user=") || lowerJdbcUrl.contains("&user=")
+                || lowerJdbcUrl.contains("?password=") || lowerJdbcUrl.contains("&password=");
     }
 
     private static String required(Environment environment, String name) {
