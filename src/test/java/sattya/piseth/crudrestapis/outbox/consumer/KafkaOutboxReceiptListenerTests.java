@@ -14,6 +14,7 @@ import org.mockito.InOrder;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mock.env.MockEnvironment;
 import tools.jackson.databind.ObjectMapper;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -61,6 +62,51 @@ class KafkaOutboxReceiptListenerTests {
         verifyNoInteractions(store);
         verify(quarantine, times(3)).publish(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString());
         verify(acknowledgment, times(3)).acknowledge();
+    }
+
+    @Test
+    void nullOversizedAndMalformedByteRecordsAreQuarantinedBeforeAcknowledgment() {
+        var store = mock(OutboxReceiptStore.class);
+        var quarantine = mock(KafkaOutboxQuarantinePublisher.class);
+        var acknowledgment = mock(Acknowledgment.class);
+        var listener = listener(store, quarantine);
+        var validKey = AGGREGATE.toString().getBytes(StandardCharsets.UTF_8);
+        var validValue = VALUE.getBytes(StandardCharsets.UTF_8);
+
+        listener.receive(record(TOPIC, validKey, null), acknowledgment);
+        listener.receive(record(TOPIC, null, validValue), acknowledgment);
+        listener.receive(record(TOPIC, new byte[]{(byte) 0xFF}, validValue), acknowledgment);
+        listener.receive(record(TOPIC, validKey, new byte[]{(byte) 0xFF}), acknowledgment);
+        listener.receive(record(TOPIC, validKey, new byte[262_145]), acknowledgment);
+
+        verifyNoInteractions(store);
+        verify(quarantine, times(5)).publish(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString());
+        verify(acknowledgment, times(5)).acknowledge();
+    }
+
+    @Test
+    void receiptConflictAndConstraintFailuresAreQuarantinedWithSpecificCodes() {
+        var conflictStore = mock(OutboxReceiptStore.class);
+        when(conflictStore.record(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new OutboxReceiptConflictException());
+        var conflictQuarantine = mock(KafkaOutboxQuarantinePublisher.class);
+        var conflictAck = mock(Acknowledgment.class);
+        listener(conflictStore, conflictQuarantine).receive(
+                record(TOPIC, AGGREGATE.toString(), VALUE), conflictAck);
+        verify(conflictQuarantine).publish(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("EVENT_ID_CONFLICT"));
+        verify(conflictAck).acknowledge();
+
+        var constraintStore = mock(OutboxReceiptStore.class);
+        when(constraintStore.record(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new DataIntegrityViolationException("constraint"));
+        var constraintQuarantine = mock(KafkaOutboxQuarantinePublisher.class);
+        var constraintAck = mock(Acknowledgment.class);
+        listener(constraintStore, constraintQuarantine).receive(
+                record(TOPIC, AGGREGATE.toString(), VALUE), constraintAck);
+        verify(constraintQuarantine).publish(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("RECEIPT_CONSTRAINT"));
+        verify(constraintAck).acknowledge();
     }
 
     @Test
@@ -149,7 +195,10 @@ class KafkaOutboxReceiptListenerTests {
     }
 
     private static ConsumerRecord<byte[], byte[]> record(String topic, String key, String value) {
-        return new ConsumerRecord<>(topic, 0, 0L, key.getBytes(StandardCharsets.UTF_8),
-                value.getBytes(StandardCharsets.UTF_8));
+        return record(topic, key.getBytes(StandardCharsets.UTF_8), value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static ConsumerRecord<byte[], byte[]> record(String topic, byte[] key, byte[] value) {
+        return new ConsumerRecord<>(topic, 0, 0L, key, value);
     }
 }

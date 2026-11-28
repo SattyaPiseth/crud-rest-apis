@@ -59,4 +59,130 @@ class KafkaOutboxConfigurationTests {
                 .run(application -> assertThat(application.getStartupFailure())
                         .hasRootCauseMessage("Invalid app.outbox.kafka configuration; check broker, security, routes, and bounded limits"));
     }
+
+    @Test
+    void validatesEventTypeLengthAndGrammarWithoutRegexBacktracking() {
+        var baseRoute = new String[]{"app.outbox.enabled=true", "app.outbox.kafka.enabled=true",
+                "app.outbox.kafka.bootstrap-servers=localhost:9092", "app.outbox.kafka.security.protocol=PLAINTEXT",
+                "app.outbox.kafka.routes[0].event-type=notification.created",
+                "app.outbox.kafka.routes[0].schema-version=1",
+                "app.outbox.kafka.routes[0].topic=notification-events-v1"};
+
+        context.withPropertyValues(baseRoute)
+                .withPropertyValues("app.outbox.kafka.routes[1].event-type=" + "a".repeat(100),
+                        "app.outbox.kafka.routes[1].schema-version=1",
+                        "app.outbox.kafka.routes[1].topic=other-events")
+                .run(application -> assertThat(application).hasNotFailed());
+
+        assertInvalidEventType(baseRoute, "a".repeat(101));
+        assertInvalidEventType(baseRoute, "notification..created");
+        assertInvalidEventType(baseRoute, "notification.created.");
+        assertInvalidEventType(baseRoute, "notification--created");
+        assertInvalidEventType(baseRoute, "a" + ".a".repeat(5_000));
+    }
+
+    @Test
+    void validatesBrokerSecurityRoutesAndTimeoutBoundaries() {
+        var baseRoute = baseRoute();
+        context.withPropertyValues(baseRoute)
+                .withPropertyValues("app.outbox.kafka.bootstrap-servers= localhost:9092, broker:9092 ",
+                        "app.outbox.kafka.security.protocol=ssl",
+                        "app.outbox.kafka.security-properties.ssl.truststore.location=truststore.jks",
+                        "app.outbox.kafka.routes[1].event-type=notification.v2",
+                        "app.outbox.kafka.routes[1].schema-version=2",
+                        "app.outbox.kafka.routes[1].topic=notification-events-v2")
+                .run(application -> assertThat(application).hasNotFailed());
+        context.withPropertyValues(baseRoute)
+                .withPropertyValues("app.outbox.kafka.security.protocol=SASL_SSL",
+                        "app.outbox.kafka.security-properties.sasl.mechanism=PLAIN",
+                        "app.outbox.kafka.security-properties.sasl.jaas.config=login")
+                .run(application -> assertThat(application).hasNotFailed());
+        context.withPropertyValues(baseRoute)
+                .withPropertyValues("app.outbox.kafka.security.protocol=SASL_PLAINTEXT",
+                        "app.outbox.kafka.security-properties.sasl.mechanism=PLAIN",
+                        "app.outbox.kafka.security-properties.sasl.login.callback.handler.class=example.LoginHandler")
+                .run(application -> assertThat(application).hasNotFailed());
+
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.bootstrap-servers=localhost:9092,");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.security.protocol=UNKNOWN");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.security-properties.client.id=unexpected");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.security-properties.ssl.truststore.location= ");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.security.protocol=SASL_SSL");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.security.protocol=SASL_SSL",
+                "app.outbox.kafka.security-properties.sasl.jaas.config=login");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.security.protocol=SASL_SSL",
+                "app.outbox.kafka.security-properties.sasl.mechanism=PLAIN");
+
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.max-record-bytes=0");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.request-timeout=1us");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.delivery-timeout=3s");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.delivery-timeout=11s");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.max-block=1us");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.max-block=11s");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.request-timeout=not-a-duration");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.request-timeout=0s");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.request-timeout=-1ms");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.request-timeout=2d");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.bootstrap-servers= ");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.security.protocol= ");
+    }
+
+    @Test
+    void validatesEventTypeStartingCharactersTopicGrammarAndRouteVersion() {
+        var baseRoute = baseRoute();
+
+        context.withPropertyValues(baseRoute)
+                .withPropertyValues("app.outbox.kafka.routes[1].event-type=a1",
+                        "app.outbox.kafka.routes[1].schema-version=2",
+                        "app.outbox.kafka.routes[1].topic=events-v2")
+                .run(application -> assertThat(application).hasNotFailed());
+        assertInvalidEventType(baseRoute, "");
+        assertInvalidEventType(baseRoute, "Aevent");
+        assertInvalidEventType(baseRoute, "1event");
+        assertInvalidEventType(baseRoute, "a_b");
+        assertInvalidEventType(baseRoute, String.valueOf((char) 0x00e9) + "vent");
+
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.routes[1].schema-version=2",
+                "app.outbox.kafka.routes[1].topic=other-events");
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.routes[1].event-type=other.event",
+                "app.outbox.kafka.routes[1].schema-version=2");
+        for (var topic : new String[]{".", "..", "__internal", "invalid topic"})
+            assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.routes[1].event-type=other.event",
+                    "app.outbox.kafka.routes[1].schema-version=2",
+                    "app.outbox.kafka.routes[1].topic=" + topic);
+        assertInvalidKafkaSetting(baseRoute, "app.outbox.kafka.routes[1].event-type=other.event",
+                "app.outbox.kafka.routes[1].schema-version=0",
+                "app.outbox.kafka.routes[1].topic=other-events");
+
+        context.withPropertyValues("app.outbox.enabled=true", "app.outbox.kafka.enabled=true",
+                        "app.outbox.kafka.security.protocol=PLAINTEXT",
+                        "app.outbox.kafka.routes[0].event-type=notification.created",
+                        "app.outbox.kafka.routes[0].schema-version=1",
+                        "app.outbox.kafka.routes[0].topic=notification-events-v1")
+                .run(application -> assertThat(application.getStartupFailure())
+                        .hasRootCauseMessage("Invalid app.outbox.kafka configuration; check broker, security, routes, and bounded limits"));
+    }
+
+    private static String[] baseRoute() {
+        return new String[]{"app.outbox.enabled=true", "app.outbox.kafka.enabled=true",
+                "app.outbox.kafka.bootstrap-servers=localhost:9092", "app.outbox.kafka.security.protocol=PLAINTEXT",
+                "app.outbox.kafka.routes[0].event-type=notification.created",
+                "app.outbox.kafka.routes[0].schema-version=1",
+                "app.outbox.kafka.routes[0].topic=notification-events-v1"};
+    }
+
+    private void assertInvalidKafkaSetting(String[] baseRoute, String... properties) {
+        context.withPropertyValues(baseRoute).withPropertyValues(properties)
+                .run(application -> assertThat(application.getStartupFailure())
+                        .hasRootCauseMessage("Invalid app.outbox.kafka configuration; check broker, security, routes, and bounded limits"));
+    }
+
+    private void assertInvalidEventType(String[] baseRoute, String eventType) {
+        context.withPropertyValues(baseRoute)
+                .withPropertyValues("app.outbox.kafka.routes[1].event-type=" + eventType,
+                        "app.outbox.kafka.routes[1].schema-version=1",
+                        "app.outbox.kafka.routes[1].topic=other-events")
+                .run(application -> assertThat(application.getStartupFailure())
+                        .hasRootCauseMessage("Invalid app.outbox.kafka configuration; check broker, security, routes, and bounded limits"));
+    }
 }

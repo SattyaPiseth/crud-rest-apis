@@ -3,10 +3,14 @@ package sattya.piseth.crudrestapis.outbox.kafka;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
+import org.apache.kafka.common.errors.InvalidTopicException;
 import org.apache.kafka.common.errors.NotEnoughReplicasException;
 import org.apache.kafka.common.errors.RecordTooLargeException;
+import org.apache.kafka.common.errors.SerializationException;
+import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
@@ -77,6 +81,17 @@ class KafkaOutboxPublisherTests {
     }
 
     @Test
+    void zeroDeadlineCancelsTheSendBeforeWaitingForAcknowledgment() throws Exception {
+        var future = new CompletableFuture<SendResult<String, String>>();
+        var template = mockTemplate();
+        when(template.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>any())).thenReturn(future);
+
+        assertThat(publisher(template, 262_144).publish(event(), Duration.ZERO))
+                .isEqualTo(PublicationOutcome.UNKNOWN);
+        assertThat(future.isCancelled()).isTrue();
+    }
+
+    @Test
     void classifiesOnlyKnownNonAcceptanceFailures() throws Exception {
         var retry = new CompletableFuture<SendResult<String, String>>();
         var retryTemplate = mockTemplate();
@@ -98,6 +113,84 @@ class KafkaOutboxPublisherTests {
         uncertain.completeExceptionally(new IllegalStateException("response lost"));
         assertThat(publisher(uncertainTemplate, 262_144).publish(event(), Duration.ofSeconds(1)))
                 .isEqualTo(PublicationOutcome.UNKNOWN);
+    }
+
+    @Test
+    void classifiesSynchronousSendFailuresAndNestedAsynchronousCauses() throws Exception {
+        assertThat(publishAfterSynchronousFailure(new SerializationException("invalid serialization")))
+                .isEqualTo(PublicationOutcome.PERMANENT);
+        assertThat(publishAfterSynchronousFailure(new InvalidTopicException("invalid topic")))
+                .isEqualTo(PublicationOutcome.PERMANENT);
+        assertThat(publishAfterSynchronousFailure(new UnknownTopicOrPartitionException("topic unavailable")))
+                .isEqualTo(PublicationOutcome.RETRYABLE);
+
+        var future = new CompletableFuture<SendResult<String, String>>();
+        var template = mockTemplate();
+        when(template.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>any())).thenReturn(future);
+        future.completeExceptionally(new IllegalStateException("wrapper",
+                new IllegalStateException("transport", new InvalidTopicException("invalid topic"))));
+        assertThat(publisher(template, 262_144).publish(event(), Duration.ofSeconds(1)))
+                .isEqualTo(PublicationOutcome.PERMANENT);
+
+        Throwable selfCause = new IllegalStateException("self-cause") {
+            @Override
+            public synchronized Throwable getCause() {
+                return this;
+            }
+        };
+        assertThat(publishAfterFutureFailure(selfCause)).isEqualTo(PublicationOutcome.UNKNOWN);
+
+        Throwable deepCause = new IllegalStateException("leaf");
+        for (int depth = 0; depth < 9; depth++) deepCause = new IllegalStateException("wrapper", deepCause);
+        assertThat(publishAfterFutureFailure(deepCause)).isEqualTo(PublicationOutcome.UNKNOWN);
+    }
+
+    @Test
+    void returnsUnknownForMissingBrokerMetadataAndCancelsInterruptedWait() throws Exception {
+        var emptyResult = new CompletableFuture<SendResult<String, String>>();
+        emptyResult.complete(null);
+        var emptyTemplate = mockTemplate();
+        when(emptyTemplate.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>any()))
+                .thenReturn(emptyResult);
+        assertThat(publisher(emptyTemplate, 262_144).publish(event(), Duration.ofSeconds(1)))
+                .isEqualTo(PublicationOutcome.UNKNOWN);
+
+        var metadataMissing = new CompletableFuture<SendResult<String, String>>();
+        var sendResult = mockSendResult();
+        when(sendResult.getRecordMetadata()).thenReturn(null);
+        metadataMissing.complete(sendResult);
+        var metadataTemplate = mockTemplate();
+        when(metadataTemplate.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>any()))
+                .thenReturn(metadataMissing);
+        assertThat(publisher(metadataTemplate, 262_144).publish(event(), Duration.ofSeconds(1)))
+                .isEqualTo(PublicationOutcome.UNKNOWN);
+
+        var interrupted = new CompletableFuture<SendResult<String, String>>() {
+            @Override
+            public SendResult<String, String> get(long timeout, TimeUnit unit) throws InterruptedException {
+                throw new InterruptedException("test interruption");
+            }
+        };
+        var interruptedTemplate = mockTemplate();
+        when(interruptedTemplate.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>any()))
+                .thenReturn(interrupted);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        publisher(interruptedTemplate, 262_144).publish(event(), Duration.ofSeconds(1)))
+                .isInstanceOf(InterruptedException.class);
+        assertThat(interrupted.isCancelled()).isTrue();
+    }
+
+    @Test
+    void serializationFailureIsPermanentAndDoesNotSend() throws Exception {
+        var template = mockTemplate();
+        var objectMapper = mock(ObjectMapper.class);
+        when(objectMapper.writeValueAsString(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new IllegalArgumentException("serialization failed"));
+        var publisher = new KafkaOutboxPublisher(template, objectMapper,
+                KafkaOutboxSettings.from(environment(262_144)));
+
+        assertThat(publisher.publish(event(), Duration.ofSeconds(1))).isEqualTo(PublicationOutcome.PERMANENT);
+        org.mockito.Mockito.verifyNoInteractions(template);
     }
 
     @Test
@@ -135,14 +228,31 @@ class KafkaOutboxPublisherTests {
     }
 
     private static KafkaOutboxPublisher publisher(KafkaTemplate<String, String> template, int maxRecordBytes) {
-        var environment = new MockEnvironment()
+        return new KafkaOutboxPublisher(template, new ObjectMapper(), KafkaOutboxSettings.from(environment(maxRecordBytes)));
+    }
+
+    private static PublicationOutcome publishAfterSynchronousFailure(RuntimeException failure) throws Exception {
+        var template = mockTemplate();
+        when(template.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>any())).thenThrow(failure);
+        return publisher(template, 262_144).publish(event(), Duration.ofSeconds(1));
+    }
+
+    private static PublicationOutcome publishAfterFutureFailure(Throwable failure) throws Exception {
+        var future = new CompletableFuture<SendResult<String, String>>();
+        future.completeExceptionally(failure);
+        var template = mockTemplate();
+        when(template.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>any())).thenReturn(future);
+        return publisher(template, 262_144).publish(event(), Duration.ofSeconds(1));
+    }
+
+    private static MockEnvironment environment(int maxRecordBytes) {
+        return new MockEnvironment()
                 .withProperty("app.outbox.kafka.bootstrap-servers", "localhost:9092")
                 .withProperty("app.outbox.kafka.security.protocol", "PLAINTEXT")
                 .withProperty("app.outbox.kafka.routes[0].event-type", "notification.created")
                 .withProperty("app.outbox.kafka.routes[0].schema-version", "1")
                 .withProperty("app.outbox.kafka.routes[0].topic", "notification-events-v1")
                 .withProperty("app.outbox.kafka.max-record-bytes", Integer.toString(maxRecordBytes));
-        return new KafkaOutboxPublisher(template, new ObjectMapper(), KafkaOutboxSettings.from(environment));
     }
 
     @SuppressWarnings("unchecked")

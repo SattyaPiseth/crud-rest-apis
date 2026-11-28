@@ -207,6 +207,20 @@ class OutboxReceiptStoreIntegrationTests {
     }
 
     @Test
+    void receiptDatabaseInitializationRejectsUnrelatedAccessAndClosesItsPool() {
+        admin.execute("GRANT SELECT ON app.notification TO crud_event_consumer");
+        try {
+            assertThatThrownBy(() -> new OutboxReceiptDatabaseConfiguration()
+                            .outboxReceiptStore(settings(List.of(tenantA))))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Receipt database initialization failed; verify V2, restricted role, and connectivity");
+        } finally {
+            admin.execute("REVOKE SELECT ON app.notification FROM crud_event_consumer");
+        }
+        OutboxReceiptDatabaseConfiguration.verifyRole(new JdbcTemplate(consumerPool));
+    }
+
+    @Test
     void routeDrainQueryBlocksEveryUnresolvedLifecycleStateUntilResolved() {
         var unresolved = List.of("PENDING", "PROCESSING", "RETRY", "FAILED");
         for (var state : unresolved) insertOutboxEvent(tenantA, UUID.randomUUID(), state);

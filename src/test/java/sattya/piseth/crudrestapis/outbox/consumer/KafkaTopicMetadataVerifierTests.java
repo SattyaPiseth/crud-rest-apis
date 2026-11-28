@@ -73,6 +73,16 @@ class KafkaTopicMetadataVerifierTests {
                     .hasMessageContaining("Required Kafka source topic metadata is unavailable")
                     .hasMessageContaining("IllegalStateException");
         }
+
+        Throwable selfCause = new SelfReferentialException("self cause");
+        var selfCauseSource = admin(SOURCE_TOPIC, failedMetadata(new ExecutionException(selfCause)));
+        var selfCauseQuarantine = mock(AdminClient.class);
+        try (var factory = adminFactory(selfCauseSource, selfCauseQuarantine)) {
+            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(sourceSettings(), quarantineSettings()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("Required Kafka source topic metadata is unavailable")
+                    .hasMessageContaining("SelfReferentialException");
+        }
     }
 
     @Test
@@ -194,5 +204,18 @@ class KafkaTopicMetadataVerifierTests {
                 .withProperty("app.outbox.consumer.quarantine.kafka.security.protocol", "PLAINTEXT")
                 .withProperty("app.outbox.consumer.quarantine.topic", QUARANTINE_TOPIC);
         return KafkaQuarantineSettings.from(environment);
+    }
+
+    private static final class SelfReferentialException extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+
+        private SelfReferentialException(String message) {
+            super(message);
+        }
+
+        @Override
+        public synchronized Throwable getCause() {
+            return this;
+        }
     }
 }

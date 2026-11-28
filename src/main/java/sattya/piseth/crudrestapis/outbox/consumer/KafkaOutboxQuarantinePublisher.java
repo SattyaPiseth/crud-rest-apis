@@ -69,7 +69,7 @@ public final class KafkaOutboxQuarantinePublisher {
                     return;
                 }
             } catch (InterruptedException interrupted) {
-                if (sent != null) sent.cancel(true);
+                sent.cancel(true);
                 Thread.currentThread().interrupt();
                 throw new QuarantinePublicationException();
             } catch (ExecutionException | TimeoutException | RuntimeException failure) {
@@ -98,17 +98,14 @@ public final class KafkaOutboxQuarantinePublisher {
 
     private static void await(long millis) {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
-        long remaining;
-        while ((remaining = deadline - System.nanoTime()) > 0) {
+        while (true) {
             if (Thread.interrupted()) {
                 Thread.currentThread().interrupt();
                 throw new QuarantinePublicationException();
             }
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) return;
             LockSupport.parkNanos(remaining);
-        }
-        if (Thread.interrupted()) {
-            Thread.currentThread().interrupt();
-            throw new QuarantinePublicationException();
         }
     }
 }

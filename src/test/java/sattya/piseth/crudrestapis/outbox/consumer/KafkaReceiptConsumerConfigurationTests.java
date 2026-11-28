@@ -48,6 +48,35 @@ class KafkaReceiptConsumerConfigurationTests {
     }
 
     @Test
+    void rejectsQuarantineTopicThatMatchesTheSourceTopic() {
+        context.withPropertyValues("app.outbox.consumer.enabled=true",
+                        "app.outbox.consumer.kafka.bootstrap-servers=localhost:9092",
+                        "app.outbox.consumer.kafka.security.protocol=PLAINTEXT",
+                        "app.outbox.consumer.group-id=notification-created-receipt-v1",
+                        "app.outbox.consumer.source-topic=notification-events-v1",
+                        "app.outbox.consumer.quarantine.kafka.bootstrap-servers=localhost:9092",
+                        "app.outbox.consumer.quarantine.kafka.security.protocol=PLAINTEXT",
+                        "app.outbox.consumer.quarantine.topic=notification-events-v1")
+                .run(application -> assertThat(application.getStartupFailure())
+                        .hasRootCauseMessage("Quarantine timing exceeds the consumer max-poll interval"));
+    }
+
+    @Test
+    void rejectsQuarantineRetryBudgetAtTheConsumerMaxPollIntervalBoundary() {
+        context.withPropertyValues("app.outbox.consumer.enabled=true",
+                        "app.outbox.consumer.kafka.bootstrap-servers=localhost:9092",
+                        "app.outbox.consumer.kafka.security.protocol=PLAINTEXT",
+                        "app.outbox.consumer.group-id=notification-created-receipt-v1",
+                        "app.outbox.consumer.source-topic=notification-events-v1",
+                        "app.outbox.consumer.max-poll-interval=26750ms",
+                        "app.outbox.consumer.quarantine.kafka.bootstrap-servers=localhost:9092",
+                        "app.outbox.consumer.quarantine.kafka.security.protocol=PLAINTEXT",
+                        "app.outbox.consumer.quarantine.topic=notification-events-quarantine")
+                .run(application -> assertThat(application.getStartupFailure())
+                        .hasRootCauseMessage("Quarantine timing exceeds the consumer max-poll interval"));
+    }
+
+    @Test
     void producerAndConsumerCannotConfigureDifferentV1SourceTopics() {
         new ApplicationContextRunner()
                 .withUserConfiguration(KafkaReceiptConsumerConfiguration.class, KafkaOutboxConfiguration.class)
