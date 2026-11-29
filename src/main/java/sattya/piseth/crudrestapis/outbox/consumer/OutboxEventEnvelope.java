@@ -3,6 +3,7 @@ package sattya.piseth.crudrestapis.outbox.consumer;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
+import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.databind.JsonNode;
@@ -25,7 +26,7 @@ public record OutboxEventEnvelope(UUID eventId, UUID tenantId, UUID aggregateId,
 
     public static OutboxEventEnvelope parse(String json, ObjectMapper objectMapper) {
         if (json == null || objectMapper == null) throw invalid("INVALID_ENVELOPE");
-        try (var parser = STRICT_JSON.createParser(json)) {
+        try (var parser = STRICT_JSON.createParser(ObjectReadContext.empty(), json)) {
             var root = objectMapper.readTree(parser);
             if (parser.nextToken() != null) throw invalid("INVALID_ENVELOPE");
             requireExactFields(root, ENVELOPE_FIELDS, "INVALID_ENVELOPE");
@@ -46,7 +47,7 @@ public record OutboxEventEnvelope(UUID eventId, UUID tenantId, UUID aggregateId,
     }
 
     private static void validatePayload(OutboxEventEnvelope envelope, ObjectMapper objectMapper) {
-        try (var parser = STRICT_JSON.createParser(envelope.payload())) {
+        try (var parser = STRICT_JSON.createParser(ObjectReadContext.empty(), envelope.payload())) {
             var payloadNode = objectMapper.readTree(parser);
             if (parser.nextToken() != null) throw invalid("INVALID_PAYLOAD");
             requireExactFields(payloadNode, PAYLOAD_FIELDS, "INVALID_PAYLOAD");
@@ -82,7 +83,7 @@ public record OutboxEventEnvelope(UUID eventId, UUID tenantId, UUID aggregateId,
 
     private static String string(JsonNode node, String failureCode) {
         if (node == null || !node.isString()) throw invalid(failureCode);
-        return node.asString();
+        return node.stringValue();
     }
 
     private static InvalidOutboxEnvelopeException invalid(String code) {

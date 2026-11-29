@@ -4,15 +4,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.*;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.util.UUID;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -38,9 +37,12 @@ class DatabaseUnavailableApiTests {
     @Test void stoppedDatabaseReturnsRetryableProblemAtTransactionStart() throws Exception {
         POSTGRES.stop();
         ((com.zaxxer.hikari.HikariDataSource) dataSource).getHikariPoolMXBean().softEvictConnections();
-        mvc.perform(post("/api/v1/notifications").with(jwt().jwt(token -> token
-                        .issuer("https://identity.example").subject("producer").claim("tenant_id", UUID.randomUUID().toString())
-                        .claim("producer_id", "orders")).authorities(new SimpleGrantedAuthority("SCOPE_notifications:write")))
+        var jwt = Jwt.withTokenValue("test-token").header("alg", "RS256")
+                .issuer("https://identity.example").subject("producer")
+                .claim("tenant_id", UUID.randomUUID().toString()).claim("producer_id", "orders")
+                .claim("scope", "notifications:write").build();
+        org.mockito.Mockito.when(decoder.decode("test-token")).thenReturn(jwt);
+        mvc.perform(post("/api/v1/notifications").header("Authorization", "Bearer test-token")
                 .header("Idempotency-Key", "outage").contentType("application/json")
                 .content("{\"type\":\"TYPE\",\"category\":\"CATEGORY\",\"title\":\"Title\",\"body\":\"Body\",\"recipientIds\":[\"" + UUID.randomUUID() + "\"]}"))
                 .andExpect(status().isServiceUnavailable()).andExpect(header().string("Retry-After", "1"))

@@ -380,7 +380,7 @@ class OutboxStoreTests {
             release.countDown();
             org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
                     assertThat(row(otherId)).containsEntry("state","PUBLISHED"));
-            assertThat(seen.subList(0,2)).containsExactly(tenant,other);
+            assertThat(List.copyOf(seen).subList(0,2)).containsExactly(tenant,other);
         } finally { release.countDown(); }
     }
 
