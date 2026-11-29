@@ -1,7 +1,5 @@
 package sattya.piseth.crudrestapis.outbox.kafka;
 
-import java.util.HashMap;
-import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -24,19 +22,10 @@ public class KafkaOutboxConfiguration {
 
     @Bean(name = "outboxKafkaProducerFactory", destroyMethod = "destroy")
     ProducerFactory<String, String> outboxKafkaProducerFactory(KafkaOutboxSettings settings) {
-        var properties = new HashMap<String, Object>();
-        properties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, String.join(",", settings.bootstrapServers()));
-        properties.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-        properties.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-        properties.put(ProducerConfig.ACKS_CONFIG, "all");
-        properties.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
-        properties.put(ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, 5);
-        properties.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, settings.requestTimeoutMs());
-        properties.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, settings.deliveryTimeoutMs());
-        properties.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, settings.maxBlockMs());
-        properties.put(ProducerConfig.MAX_REQUEST_SIZE_CONFIG, settings.producerMaxRequestBytes());
-        properties.put("security.protocol", settings.securityProtocol());
-        properties.putAll(settings.securityProperties());
+        var properties = KafkaConfigurationSupport.producerProperties(settings.bootstrapServers(),
+                StringSerializer.class, settings.requestTimeoutMs(), settings.deliveryTimeoutMs(),
+                settings.maxBlockMs(), settings.producerMaxRequestBytes(), settings.securityProtocol(),
+                settings.securityProperties());
         return new DefaultKafkaProducerFactory<>(properties);
     }
 
