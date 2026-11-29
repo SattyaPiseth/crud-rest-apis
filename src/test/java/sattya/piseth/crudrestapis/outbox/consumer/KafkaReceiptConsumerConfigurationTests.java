@@ -3,9 +3,11 @@ package sattya.piseth.crudrestapis.outbox.consumer;
 import java.time.Duration;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.listener.ContainerProperties;
 import sattya.piseth.crudrestapis.outbox.kafka.KafkaOutboxConfiguration;
 import tools.jackson.databind.ObjectMapper;
@@ -33,10 +35,26 @@ class KafkaReceiptConsumerConfigurationTests {
                         "app.outbox.consumer.group-id=notification-created-receipt-v1",
                         "app.outbox.consumer.source-topic=notification-events-v1",
                         "app.outbox.consumer.quarantine.kafka.bootstrap-servers=localhost:9092",
-                        "app.outbox.consumer.quarantine.kafka.security.protocol=PLAINTEXT",
+                        "app.outbox.consumer.quarantine.kafka.security.protocol=SASL_SSL",
+                        "app.outbox.consumer.quarantine.kafka.security-properties.sasl.mechanism=PLAIN",
+                        "app.outbox.consumer.quarantine.kafka.security-properties.sasl.jaas.config=test-login",
+                        "app.outbox.consumer.quarantine.request-timeout=2100ms",
+                        "app.outbox.consumer.quarantine.delivery-timeout=4200ms",
+                        "app.outbox.consumer.quarantine.max-block=1100ms",
+                        "app.outbox.consumer.quarantine.producer-max-request-bytes=524288",
                         "app.outbox.consumer.quarantine.topic=notification-events-quarantine")
                 .run(application -> {
                     assertThat(application).hasNotFailed();
+                    var producerFactory = application.getBean("outboxQuarantineProducerFactory",
+                            DefaultKafkaProducerFactory.class);
+                    assertThat(producerFactory.getConfigurationProperties())
+                            .containsEntry(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 2_100)
+                            .containsEntry(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 4_200)
+                            .containsEntry(ProducerConfig.MAX_BLOCK_MS_CONFIG, 1_100)
+                            .containsEntry(ProducerConfig.MAX_REQUEST_SIZE_CONFIG, 524_288)
+                            .containsEntry("security.protocol", "SASL_SSL")
+                            .containsEntry("sasl.mechanism", "PLAIN")
+                            .containsEntry("sasl.jaas.config", "test-login");
                     var factory = application.getBean("outboxReceiptKafkaListenerContainerFactory",
                             ConcurrentKafkaListenerContainerFactory.class);
                     var properties = factory.getContainerProperties();

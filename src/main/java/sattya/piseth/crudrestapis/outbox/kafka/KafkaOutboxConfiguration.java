@@ -23,8 +23,7 @@ public class KafkaOutboxConfiguration {
     @Bean(name = "outboxKafkaProducerFactory", destroyMethod = "destroy")
     ProducerFactory<String, String> outboxKafkaProducerFactory(KafkaOutboxSettings settings) {
         var properties = KafkaConfigurationSupport.producerProperties(settings.bootstrapServers(),
-                StringSerializer.class, settings.requestTimeoutMs(), settings.deliveryTimeoutMs(),
-                settings.maxBlockMs(), settings.producerMaxRequestBytes(), settings.securityProtocol(),
+                StringSerializer.class, settings.producerTuning(), settings.securityProtocol(),
                 settings.securityProperties());
         return new DefaultKafkaProducerFactory<>(properties);
     }

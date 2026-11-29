@@ -27,7 +27,9 @@ class KafkaConfigurationSupportTests {
                     .containsEntry(ProducerConfig.MAX_BLOCK_MS_CONFIG, 1_000)
                     .containsEntry(ProducerConfig.MAX_REQUEST_SIZE_CONFIG, 524_288)
                     .containsEntry("security.protocol", "SASL_SSL")
-                    .containsEntry("ssl.truststore.location", "truststore.jks");
+                    .containsEntry("ssl.truststore.location", "truststore.jks")
+                    .containsEntry("sasl.mechanism", "PLAIN")
+                    .containsEntry("sasl.jaas.config", "test login config");
         }
         assertThat(stringProperties).containsEntry(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         assertThat(byteProperties).containsEntry(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);
@@ -35,7 +37,8 @@ class KafkaConfigurationSupportTests {
 
     private static Map<String, Object> producerProperties(Class<?> valueSerializer) {
         return KafkaConfigurationSupport.producerProperties(List.of("localhost:9092", "broker:9092"),
-                valueSerializer, 2_000, 4_000, 1_000, 524_288, "SASL_SSL",
-                Map.of("ssl.truststore.location", "truststore.jks"));
+                valueSerializer, new KafkaConfigurationSupport.ProducerTuning(2_000, 4_000, 1_000, 524_288),
+                "SASL_SSL", Map.of("ssl.truststore.location", "truststore.jks",
+                        "sasl.mechanism", "PLAIN", "sasl.jaas.config", "test login config"));
     }
 }

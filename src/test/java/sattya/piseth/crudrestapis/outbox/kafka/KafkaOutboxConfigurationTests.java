@@ -1,7 +1,9 @@
 package sattya.piseth.crudrestapis.outbox.kafka;
 
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import sattya.piseth.crudrestapis.outbox.publication.OutboxPublisher;
 import tools.jackson.databind.ObjectMapper;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -22,14 +24,31 @@ class KafkaOutboxConfigurationTests {
     void enabledKafkaConfigurationCreatesExactlyOnePublisher() {
         context.withPropertyValues("app.outbox.enabled=true", "app.outbox.kafka.enabled=true",
                         "app.outbox.kafka.bootstrap-servers=localhost:9092",
-                        "app.outbox.kafka.security.protocol=PLAINTEXT",
+                        "app.outbox.kafka.security.protocol=SASL_SSL",
+                        "app.outbox.kafka.security-properties.sasl.mechanism=PLAIN",
+                        "app.outbox.kafka.security-properties.sasl.jaas.config=test-login",
+                        "app.outbox.kafka.request-timeout=2100ms",
+                        "app.outbox.kafka.delivery-timeout=4200ms",
+                        "app.outbox.kafka.max-block=1100ms",
+                        "app.outbox.kafka.producer-max-request-bytes=524288",
                         "app.outbox.kafka.routes[0].event-type=notification.created",
                         "app.outbox.kafka.routes[0].schema-version=1",
                         "app.outbox.kafka.routes[0].topic=notification-events-v1")
                 .run(application -> {
                     assertThat(application).hasNotFailed().hasSingleBean(OutboxPublisher.class);
                     assertThat(application).hasSingleBean(KafkaOutboxSettings.class);
-                    assertThat(application.getBean(KafkaOutboxSettings.class).securityProperties()).isEmpty();
+                    assertThat(application.getBean(KafkaOutboxSettings.class).producerTuning())
+                            .isEqualTo(new KafkaConfigurationSupport.ProducerTuning(2_100, 4_200, 1_100, 524_288));
+                    var producerFactory = application.getBean("outboxKafkaProducerFactory",
+                            DefaultKafkaProducerFactory.class);
+                    assertThat(producerFactory.getConfigurationProperties())
+                            .containsEntry(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 2_100)
+                            .containsEntry(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 4_200)
+                            .containsEntry(ProducerConfig.MAX_BLOCK_MS_CONFIG, 1_100)
+                            .containsEntry(ProducerConfig.MAX_REQUEST_SIZE_CONFIG, 524_288)
+                            .containsEntry("security.protocol", "SASL_SSL")
+                            .containsEntry("sasl.mechanism", "PLAIN")
+                            .containsEntry("sasl.jaas.config", "test-login");
                 });
     }
 

@@ -156,6 +156,11 @@ public record KafkaOutboxSettings(List<String> bootstrapServers, String security
         return routes.get(new RouteKey(eventType, schemaVersion));
     }
 
+    KafkaConfigurationSupport.ProducerTuning producerTuning() {
+        return new KafkaConfigurationSupport.ProducerTuning(requestTimeoutMs, deliveryTimeoutMs, maxBlockMs,
+                producerMaxRequestBytes);
+    }
+
     private static int positiveInt(Environment environment, String name, int fallback) {
         int value = environment.getProperty(name, Integer.class, fallback);
         if (value < 1) throw invalid();

@@ -90,6 +90,11 @@ record KafkaQuarantineSettings(List<String> bootstrapServers, String securityPro
         return code != null && FAILURE_CODES.contains(code);
     }
 
+    KafkaConfigurationSupport.ProducerTuning producerTuning() {
+        return new KafkaConfigurationSupport.ProducerTuning(requestTimeoutMs, deliveryTimeoutMs, maxBlockMs,
+                producerMaxRequestBytes);
+    }
+
     private static Duration duration(Environment environment, String name, String fallback) {
         return KafkaConfigurationSupport.duration(environment, name, fallback, true,
                 INVALID_CONFIGURATION_MESSAGE);

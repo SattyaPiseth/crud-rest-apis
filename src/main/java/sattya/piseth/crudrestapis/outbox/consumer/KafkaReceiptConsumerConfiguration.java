@@ -85,8 +85,7 @@ public class KafkaReceiptConsumerConfiguration {
     @Bean(name = "outboxQuarantineProducerFactory", destroyMethod = "destroy")
     ProducerFactory<String, byte[]> outboxQuarantineProducerFactory(KafkaQuarantineSettings settings) {
         var properties = KafkaConfigurationSupport.producerProperties(settings.bootstrapServers(),
-                ByteArraySerializer.class, settings.requestTimeoutMs(), settings.deliveryTimeoutMs(),
-                settings.maxBlockMs(), settings.producerMaxRequestBytes(), settings.securityProtocol(),
+                ByteArraySerializer.class, settings.producerTuning(), settings.securityProtocol(),
                 settings.securityProperties());
         return new DefaultKafkaProducerFactory<>(properties);
     }

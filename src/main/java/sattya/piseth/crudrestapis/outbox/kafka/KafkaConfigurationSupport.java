@@ -79,9 +79,7 @@ public final class KafkaConfigurationSupport {
     }
 
     public static Map<String, Object> producerProperties(List<String> bootstrapServers, Class<?> valueSerializer,
-                                                         int requestTimeoutMs, int deliveryTimeoutMs,
-                                                         int maxBlockMs, int maxRequestSize,
-                                                         String securityProtocol,
+                                                         ProducerTuning tuning, String securityProtocol,
                                                          Map<String, String> securityProperties) {
         var properties = new HashMap<String, Object>();
         properties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, String.join(",", bootstrapServers));
@@ -90,10 +88,10 @@ public final class KafkaConfigurationSupport {
         properties.put(ProducerConfig.ACKS_CONFIG, "all");
         properties.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
         properties.put(ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, 5);
-        properties.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, requestTimeoutMs);
-        properties.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, deliveryTimeoutMs);
-        properties.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, maxBlockMs);
-        properties.put(ProducerConfig.MAX_REQUEST_SIZE_CONFIG, maxRequestSize);
+        properties.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, tuning.requestTimeoutMs());
+        properties.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, tuning.deliveryTimeoutMs());
+        properties.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, tuning.maxBlockMs());
+        properties.put(ProducerConfig.MAX_REQUEST_SIZE_CONFIG, tuning.maxRequestSize());
         properties.put("security.protocol", securityProtocol);
         properties.putAll(securityProperties);
         return properties;
@@ -114,6 +112,8 @@ public final class KafkaConfigurationSupport {
     private static IllegalArgumentException invalid(String errorMessage) {
         return new IllegalArgumentException(errorMessage);
     }
+
+    public record ProducerTuning(int requestTimeoutMs, int deliveryTimeoutMs, int maxBlockMs, int maxRequestSize) {}
 
     public record SecuritySettings(String protocol, Map<String, String> properties) {
         public SecuritySettings {

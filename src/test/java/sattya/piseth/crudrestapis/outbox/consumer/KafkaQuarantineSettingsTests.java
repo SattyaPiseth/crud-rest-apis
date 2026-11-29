@@ -2,6 +2,7 @@ package sattya.piseth.crudrestapis.outbox.consumer;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
+import sattya.piseth.crudrestapis.outbox.kafka.KafkaConfigurationSupport;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -11,6 +12,8 @@ class KafkaQuarantineSettingsTests {
         var settings = KafkaQuarantineSettings.from(environment());
         assertThat(settings.bootstrapServers()).containsExactly("localhost:9092");
         assertThat(settings.securityProperties()).isEmpty();
+        assertThat(settings.producerTuning())
+                .isEqualTo(new KafkaConfigurationSupport.ProducerTuning(2_000, 4_000, 1_000, 1_048_576));
         assertThat(settings.acceptsFailureCode("INVALID_ENVELOPE")).isTrue();
         assertThat(settings.acceptsFailureCode("UNAUTHORIZED_TENANT")).isTrue();
         assertThat(settings.acceptsFailureCode("UNKNOWN_FAILURE")).isFalse();
