@@ -13,6 +13,16 @@ import static org.mockito.Mockito.when;
 
 class OutboxConsumerHealthIndicatorTests {
     @Test
+    void reportsOutOfServiceWhenListenerContainerIsMissing() {
+        var registry = mock(KafkaListenerEndpointRegistry.class);
+        var store = mock(OutboxReceiptStore.class);
+        when(registry.getListenerContainer("outboxReceiptListener")).thenReturn(null);
+
+        assertThat(new OutboxConsumerHealthIndicator(registry, store).health().getStatus())
+                .isEqualTo(Status.OUT_OF_SERVICE);
+    }
+
+    @Test
     void reportsUpOnlyWhenListenerAndReceiptDatabaseAreAvailable() {
         var registry = mock(KafkaListenerEndpointRegistry.class);
         var container = mock(MessageListenerContainer.class);

@@ -25,6 +25,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -132,6 +133,19 @@ class OutboxReceiptStoreIntegrationTests {
         assertThatThrownBy(() -> store.record(event(tenantA, aggregateId(), 2)))
                 .isInstanceOf(OutboxReceiptConflictException.class);
         assertThat(admin.queryForObject("SELECT count(*) FROM app.processed_event", Long.class)).isEqualTo(1);
+    }
+
+    @Test
+    void healthCheckSucceedsAgainstTheReceiptDatabase() {
+        assertThatCode(store::healthCheck).doesNotThrowAnyException();
+    }
+
+    @Test
+    void closeAcceptsADataSourceThatIsNotManagedByHikari() {
+        var dataSource = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        var independentlyManagedStore = new OutboxReceiptStore(dataSource, settings(List.of(tenantA)));
+
+        assertThatCode(independentlyManagedStore::close).doesNotThrowAnyException();
     }
 
     @Test

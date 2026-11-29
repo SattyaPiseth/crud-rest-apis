@@ -347,8 +347,11 @@ class OutboxStoreTests {
             return PublicationOutcome.ACKNOWLEDGED;
         },metrics)) {
             worker.start(); assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
-            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
-                    assertThat(metrics.get("outbox.attempts").tag("outcome","UNKNOWN").counter().count()).isEqualTo(1));
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+                var unknownAttempts = metrics.find("outbox.attempts").tag("outcome", "UNKNOWN").counter();
+                assertThat(unknownAttempts).isNotNull();
+                assertThat(unknownAttempts.count()).isEqualTo(1);
+            });
             for(int i=0;i<10;i++) worker.pollOnce();
             assertThat(((Number)row(first).get("attempt_count")).intValue()
                     + ((Number)row(second).get("attempt_count")).intValue()).isEqualTo(1);

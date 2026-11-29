@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import java.sql.SQLException;
 import static org.assertj.core.api.Assertions.*;
@@ -58,5 +59,16 @@ class ApiErrorsTests {
         };
 
         assertThat(errors.unexpected(cyclic).getStatusCode().value()).isEqualTo(500);
+    }
+
+    @Test void stopsCauseTraversalAtItsBoundAndRecognizesTransientDataAccessFailures() {
+        assertThat(errors.unexpected(new TransientDataAccessResourceException("private"))
+                .getStatusCode().value()).isEqualTo(503);
+        assertThat(errors.unexpected(new PessimisticLockException("private"))
+                .getStatusCode().value()).isEqualTo(503);
+
+        Throwable cause = new Exception("private");
+        for (int depth = 0; depth < 32; depth++) cause = new Exception("wrapped", cause);
+        assertThat(errors.unexpected((Exception) cause).getStatusCode().value()).isEqualTo(500);
     }
 }

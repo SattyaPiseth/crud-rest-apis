@@ -95,12 +95,98 @@ class ApiConfigurationTests {
             "https://identity.example:99999/jwks",
             "https://identity.example:0/jwks",
             "https://",
+            "https:identity.example/jwks",
             "/relative/jwks",
             "https://identity example/jwks"
     })
     void rejectsInsecureOrMalformedJwkUris(String value) {
         assertThatIllegalArgumentException().isThrownBy(() -> JwkSetUriValidator.validate(value))
                 .withMessageContaining("app.api.jwk-set-uri");
+    }
+
+    @Test
+    void jwtValidatorsRejectMalformedTenantSubjectAndScopeClaims() {
+        var validator = ApiSecurityConfiguration.validators("https://identity.example", "api");
+        var claims = validJwtClaims();
+        assertThat(validator.validate(jwt(claims)).hasErrors()).isFalse();
+
+        var malformedTenant = new java.util.HashMap<>(claims);
+        malformedTenant.put("tenant_id", "not-a-uuid");
+        assertThat(validator.validate(jwt(malformedTenant)).hasErrors()).isTrue();
+
+        var nonStringTenant = new java.util.HashMap<>(claims);
+        nonStringTenant.put("tenant_id", 7);
+        assertThat(validator.validate(jwt(nonStringTenant)).hasErrors()).isTrue();
+
+        var nonCanonicalTenant = new java.util.HashMap<>(claims);
+        nonCanonicalTenant.put("tenant_id", "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA");
+        assertThat(validator.validate(jwt(nonCanonicalTenant)).hasErrors()).isTrue();
+
+        var missingSubject = new java.util.HashMap<>(claims);
+        missingSubject.remove("sub");
+        assertThat(validator.validate(jwt(missingSubject)).hasErrors()).isTrue();
+
+        var blankSubject = new java.util.HashMap<>(claims);
+        blankSubject.put("sub", " ");
+        assertThat(validator.validate(jwt(blankSubject)).hasErrors()).isTrue();
+
+        var oversizedSubject = new java.util.HashMap<>(claims);
+        oversizedSubject.put("sub", "s".repeat(181));
+        assertThat(validator.validate(jwt(oversizedSubject)).hasErrors()).isTrue();
+
+        var malformedScope = new java.util.HashMap<>(claims);
+        malformedScope.put("scope", java.util.List.of("read", 1));
+        assertThat(validator.validate(jwt(malformedScope)).hasErrors()).isTrue();
+
+        var malformedScp = new java.util.HashMap<>(claims);
+        malformedScp.put("scp", java.util.List.of("read", 1));
+        assertThat(validator.validate(jwt(malformedScp)).hasErrors()).isTrue();
+
+        var nonStringScope = new java.util.HashMap<>(claims);
+        nonStringScope.put("scope", 7);
+        assertThat(validator.validate(jwt(nonStringScope)).hasErrors()).isTrue();
+    }
+
+    @Test
+    void jwtDecoderRejectsNonStringRawIdentityAndScopeClaimsBeforeJwkLookup() {
+        var decoder = new ApiSecurityConfiguration().jwtDecoder("https://identity.example",
+                "http://127.0.0.1:1/jwks", "api");
+        for (var payload : java.util.List.of(
+                "{\"sub\":7,\"tenant_id\":\"tenant\"}",
+                "{\"sub\":\"producer\",\"tenant_id\":7}",
+                "{\"sub\":\"producer\",\"tenant_id\":\"tenant\",\"producer_id\":7}",
+                "{\"sub\":\"producer\",\"tenant_id\":\"tenant\",\"scope\":7}",
+                "{\"sub\":\"producer\",\"tenant_id\":\"tenant\",\"scp\":7}")) {
+            assertThatThrownBy(() -> decoder.decode(compactJwt(payload)))
+                    .isInstanceOf(org.springframework.security.oauth2.jwt.BadJwtException.class)
+                    .hasMessage("Invalid claim types");
+        }
+    }
+
+    private static java.util.Map<String, Object> validJwtClaims() {
+        return new java.util.HashMap<>(java.util.Map.of(
+                "iss", "https://identity.example",
+                "sub", "producer",
+                "tenant_id", java.util.UUID.randomUUID().toString(),
+                "aud", java.util.List.of("api"),
+                "scope", "notifications:write"));
+    }
+
+    private static org.springframework.security.oauth2.jwt.Jwt jwt(java.util.Map<String, Object> claims) {
+        var now = java.time.Instant.now();
+        var builder = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("test-token")
+                .header("alg", "RS256").issuedAt(now.minusSeconds(1)).expiresAt(now.plusSeconds(60));
+        claims.forEach(builder::claim);
+        return builder.build();
+    }
+
+    private static String compactJwt(String payload) {
+        var encoder = java.util.Base64.getUrlEncoder().withoutPadding();
+        var header = encoder.encodeToString("{\"alg\":\"RS256\",\"typ\":\"JWT\"}"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var encodedPayload = encoder.encodeToString(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var signature = encoder.encodeToString(new byte[]{1, 2, 3});
+        return header + "." + encodedPayload + "." + signature;
     }
 
     @Test void enabledSettingsFailStartupForRemoteHttpJwkUriWithoutEchoingTheUri() {

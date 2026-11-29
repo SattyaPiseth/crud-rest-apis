@@ -72,6 +72,36 @@ class OutboxConfigurationTests {
         assertThat(maximumDelay).isEqualTo(Duration.ofDays(1));
         assertThat(maximumJitter.delay(Integer.MAX_VALUE)).isEqualTo(maximumDelay);
     }
+
+    @Test void rejectsFiniteJitterSamplesOutsideTheHalfOpenUnitInterval() {
+        var settings = OutboxSettings.from(new MockEnvironment()
+                .withProperty("app.outbox.tenants", UUID.randomUUID().toString()));
+
+        for (double sample : new double[]{-0.01, 1.0}) {
+            assertThatIllegalArgumentException()
+                    .isThrownBy(() -> new RetryBackoff(settings, () -> sample).delay(1))
+                    .withMessage("Jitter sample must be in [0,1)");
+        }
+    }
+
+    @Test void validatesOutboxTenantCapacityAndDurationBoundaries() {
+        var tenant = UUID.randomUUID();
+        assertThatIllegalArgumentException().isThrownBy(() -> directSettings(null, 4, 1, 5, Duration.ofSeconds(1)));
+        assertThatIllegalArgumentException().isThrownBy(() -> directSettings(List.of(), 4, 1, 5, Duration.ofSeconds(1)));
+        assertThatIllegalArgumentException().isThrownBy(() -> directSettings(
+                Arrays.asList(tenant, null), 4, 1, 5, Duration.ofSeconds(1)));
+        assertThatIllegalArgumentException().isThrownBy(() -> directSettings(
+                Collections.nCopies(1001, tenant), 4, 1, 5, Duration.ofSeconds(1)));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> directSettings(List.of(tenant), 33, 1, 5, Duration.ofSeconds(1)));
+        assertThatIllegalArgumentException().isThrownBy(() -> directSettings(List.of(tenant), 4, 0, 5, Duration.ofSeconds(1)));
+        assertThatIllegalArgumentException().isThrownBy(() -> directSettings(List.of(tenant), 4, 1, 1001, Duration.ofSeconds(1)));
+        assertThatIllegalArgumentException().isThrownBy(() -> directSettings(List.of(tenant), 4, 1, 5, null));
+        assertThatIllegalArgumentException().isThrownBy(() -> directSettings(
+                List.of(tenant), 4, 1, 5, Duration.ofNanos(1)));
+        assertThatIllegalArgumentException().isThrownBy(() -> directSettings(
+                List.of(tenant), 4, 1, 5, Duration.ofDays(1).plusMillis(1)));
+    }
     @Test void multipleAdaptersAreRejectedEvenWhenOneIsPrimary() {
         context.withPropertyValues("app.outbox.enabled=true","app.outbox.tenants="+UUID.randomUUID())
                 .withBean("first",OutboxPublisher.class,() -> (event,timeout) -> PublicationOutcome.ACKNOWLEDGED,
@@ -134,6 +164,13 @@ class OutboxConfigurationTests {
                     return column.equals(mutableImmutableColumn);
                 });
         return jdbc;
+    }
+
+    private static OutboxSettings directSettings(List<UUID> tenants, int concurrency, int batchSize,
+                                                  int maxAttempts, Duration pollInterval) {
+        return new OutboxSettings(tenants, concurrency, batchSize, maxAttempts, pollInterval,
+                Duration.ofSeconds(10), Duration.ofSeconds(30), Duration.ofSeconds(5),
+                Duration.ofSeconds(1), Duration.ofMinutes(5), Duration.ofSeconds(15));
     }
 
 }
