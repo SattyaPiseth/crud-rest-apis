@@ -76,8 +76,9 @@ record KafkaQuarantineSettings(List<String> bootstrapServers, String securityPro
     }
 
     private static Map<String, String> securityProperties(Environment environment, String protocol) {
-        var properties = Binder.get(environment).bind("app.outbox.consumer.quarantine.kafka.security-properties",
+        var boundProperties = Binder.get(environment).bind("app.outbox.consumer.quarantine.kafka.security-properties",
                 Bindable.mapOf(String.class, String.class)).orElse(Map.of());
+        Map<String, String> properties = boundProperties == null ? Map.of() : boundProperties;
         for (var property : properties.entrySet()) {
             if (!validSecurityProperty(property)) throw invalid();
         }

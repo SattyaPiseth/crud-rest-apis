@@ -10,6 +10,7 @@ class KafkaQuarantineSettingsTests {
     void acceptsBoundedDefaultsAndValidFailureCodes() {
         var settings = KafkaQuarantineSettings.from(environment());
         assertThat(settings.bootstrapServers()).containsExactly("localhost:9092");
+        assertThat(settings.securityProperties()).isEmpty();
         assertThat(settings.acceptsFailureCode("INVALID_ENVELOPE")).isTrue();
         assertThat(settings.acceptsFailureCode("UNAUTHORIZED_TENANT")).isTrue();
         assertThat(settings.acceptsFailureCode("UNKNOWN_FAILURE")).isFalse();
