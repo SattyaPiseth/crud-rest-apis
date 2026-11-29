@@ -29,6 +29,7 @@ class KafkaOutboxConfigurationTests {
                 .run(application -> {
                     assertThat(application).hasNotFailed().hasSingleBean(OutboxPublisher.class);
                     assertThat(application).hasSingleBean(KafkaOutboxSettings.class);
+                    assertThat(application.getBean(KafkaOutboxSettings.class).securityProperties()).isEmpty();
                 });
     }
 

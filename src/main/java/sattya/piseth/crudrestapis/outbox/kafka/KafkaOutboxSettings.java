@@ -70,9 +70,10 @@ public record KafkaOutboxSettings(List<String> bootstrapServers, String security
     }
 
     private static Map<String, String> securityProperties(Environment environment, String protocol) {
-        var properties = Binder.get(environment)
+        var boundProperties = Binder.get(environment)
                 .bind("app.outbox.kafka.security-properties", Bindable.mapOf(String.class, String.class))
                 .orElse(Map.of());
+        Map<String, String> properties = boundProperties == null ? Map.of() : boundProperties;
         if (properties.entrySet().stream().anyMatch(property -> !validSecurityProperty(property))) throw invalid();
         if (protocol.startsWith("SASL_") && !hasSaslAuthentication(properties)) throw invalid();
         return properties;

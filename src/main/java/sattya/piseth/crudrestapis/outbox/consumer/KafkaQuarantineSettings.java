@@ -19,7 +19,7 @@ record KafkaQuarantineSettings(List<String> bootstrapServers, String securityPro
                                int requestTimeoutMs, int deliveryTimeoutMs, int maxBlockMs,
                                int maxAttempts, Duration sendTimeout, Duration initialBackoff,
                                Duration maxBackoff) {
-    private static final Pattern TOPIC = Pattern.compile("[a-zA-Z0-9._-]{1,249}");
+    private static final Pattern TOPIC_PATTERN = Pattern.compile("[a-zA-Z0-9._-]{1,249}");
     private static final Set<String> SECURITY_PROTOCOLS = Set.of("PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL");
     private static final Set<String> FAILURE_CODES = Set.of("INVALID_ENVELOPE", "INVALID_PAYLOAD",
             "UNSUPPORTED_SCHEMA", "UNTRUSTED_SOURCE", "UNAUTHORIZED_TENANT", "EVENT_ID_CONFLICT",
@@ -31,28 +31,10 @@ record KafkaQuarantineSettings(List<String> bootstrapServers, String securityPro
     }
 
     static KafkaQuarantineSettings from(Environment environment) {
-        var servers = new ArrayList<String>();
-        for (var server : required(environment, "app.outbox.consumer.quarantine.kafka.bootstrap-servers").split(",", -1)) {
-            var value = server.trim();
-            if (value.isEmpty()) throw invalid();
-            servers.add(value);
-        }
-        var protocol = required(environment, "app.outbox.consumer.quarantine.kafka.security.protocol")
-                .toUpperCase(Locale.ROOT);
-        if (!SECURITY_PROTOCOLS.contains(protocol)) throw invalid();
-        var properties = Binder.get(environment).bind("app.outbox.consumer.quarantine.kafka.security-properties",
-                Bindable.mapOf(String.class, String.class)).orElse(Map.of());
-        for (var property : properties.entrySet()) {
-            if (!(property.getKey().startsWith("sasl.") || property.getKey().startsWith("ssl."))
-                    || property.getValue() == null || property.getValue().isBlank()) throw invalid();
-        }
-        if (protocol.startsWith("SASL_") && (!properties.containsKey("sasl.mechanism")
-                || !(properties.containsKey("sasl.jaas.config")
-                || properties.containsKey("sasl.login.callback.handler.class")))) throw invalid();
-
-        var topic = required(environment, "app.outbox.consumer.quarantine.topic");
-        if (!TOPIC.matcher(topic).matches() || topic.equals(".") || topic.equals("..") || topic.startsWith("__"))
-            throw invalid();
+        var servers = bootstrapServers(environment);
+        var protocol = securityProtocol(environment);
+        var properties = securityProperties(environment, protocol);
+        var topic = topic(environment);
         int maxRecordBytes = positiveInt(environment, "app.outbox.consumer.quarantine.max-record-bytes", 524_288);
         int producerMaxRequestBytes = positiveInt(environment,
                 "app.outbox.consumer.quarantine.producer-max-request-bytes", 1_048_576);
@@ -60,24 +42,85 @@ record KafkaQuarantineSettings(List<String> bootstrapServers, String securityPro
                 "app.outbox.consumer.quarantine.broker-max-message-bytes", 1_048_588);
         int consumerMaxFetchBytes = positiveInt(environment,
                 "app.outbox.consumer.quarantine.consumer-max-fetch-bytes", 1_048_576);
-        if (maxRecordBytes > Math.min(producerMaxRequestBytes,
-                Math.min(brokerMaxMessageBytes, consumerMaxFetchBytes))) throw invalid();
-
+        validateRecordSizes(maxRecordBytes, producerMaxRequestBytes, brokerMaxMessageBytes, consumerMaxFetchBytes);
         int maxAttempts = positiveInt(environment, "app.outbox.consumer.quarantine.retry-attempts", 3);
-        if (maxAttempts > 5) throw invalid();
+        validateMaxAttempts(maxAttempts);
         var requestTimeout = duration(environment, "app.outbox.consumer.quarantine.request-timeout", "2s");
         var deliveryTimeout = duration(environment, "app.outbox.consumer.quarantine.delivery-timeout", "4s");
         var maxBlock = duration(environment, "app.outbox.consumer.quarantine.max-block", "1s");
         var sendTimeout = duration(environment, "app.outbox.consumer.quarantine.send-timeout", "5s");
         var initialBackoff = duration(environment, "app.outbox.consumer.quarantine.retry-initial-backoff", "250ms");
         var maxBackoff = duration(environment, "app.outbox.consumer.quarantine.retry-max-backoff", "2s");
-        if (deliveryTimeout.toMillis() < requestTimeout.toMillis() + 5
-                || maxBlock.compareTo(sendTimeout) > 0 || deliveryTimeout.compareTo(sendTimeout) > 0
-                || initialBackoff.compareTo(maxBackoff) > 0) throw invalid();
+        validateTiming(requestTimeout, deliveryTimeout, maxBlock, sendTimeout, initialBackoff, maxBackoff);
         return new KafkaQuarantineSettings(servers, protocol, properties, topic, maxRecordBytes,
                 producerMaxRequestBytes, brokerMaxMessageBytes, consumerMaxFetchBytes,
                 Math.toIntExact(requestTimeout.toMillis()), Math.toIntExact(deliveryTimeout.toMillis()),
                 Math.toIntExact(maxBlock.toMillis()), maxAttempts, sendTimeout, initialBackoff, maxBackoff);
+    }
+
+    private static List<String> bootstrapServers(Environment environment) {
+        var servers = new ArrayList<String>();
+        for (var server : required(environment, "app.outbox.consumer.quarantine.kafka.bootstrap-servers").split(",", -1)) {
+            var value = server.trim();
+            if (value.isEmpty()) throw invalid();
+            servers.add(value);
+        }
+        return servers;
+    }
+
+    private static String securityProtocol(Environment environment) {
+        var protocol = required(environment, "app.outbox.consumer.quarantine.kafka.security.protocol")
+                .toUpperCase(Locale.ROOT);
+        if (!SECURITY_PROTOCOLS.contains(protocol)) throw invalid();
+        return protocol;
+    }
+
+    private static Map<String, String> securityProperties(Environment environment, String protocol) {
+        var properties = Binder.get(environment).bind("app.outbox.consumer.quarantine.kafka.security-properties",
+                Bindable.mapOf(String.class, String.class)).orElse(Map.of());
+        for (var property : properties.entrySet()) {
+            if (!validSecurityProperty(property)) throw invalid();
+        }
+        if (protocol.startsWith("SASL_")) validateSaslAuthentication(properties);
+        return properties;
+    }
+
+    private static boolean validSecurityProperty(Map.Entry<String, String> property) {
+        return (property.getKey().startsWith("sasl.") || property.getKey().startsWith("ssl."))
+                && property.getValue() != null && !property.getValue().isBlank();
+    }
+
+    private static void validateSaslAuthentication(Map<String, String> properties) {
+        if (!properties.containsKey("sasl.mechanism") || !hasSaslCredentials(properties)) throw invalid();
+    }
+
+    private static boolean hasSaslCredentials(Map<String, String> properties) {
+        return properties.containsKey("sasl.jaas.config")
+                || properties.containsKey("sasl.login.callback.handler.class");
+    }
+
+    private static String topic(Environment environment) {
+        var topic = required(environment, "app.outbox.consumer.quarantine.topic");
+        if (!TOPIC_PATTERN.matcher(topic).matches() || topic.equals(".") || topic.equals("..")
+                || topic.startsWith("__")) throw invalid();
+        return topic;
+    }
+
+    private static void validateRecordSizes(int maxRecordBytes, int producerMaxRequestBytes,
+                                            int brokerMaxMessageBytes, int consumerMaxFetchBytes) {
+        if (maxRecordBytes > Math.min(producerMaxRequestBytes,
+                Math.min(brokerMaxMessageBytes, consumerMaxFetchBytes))) throw invalid();
+    }
+
+    private static void validateMaxAttempts(int maxAttempts) {
+        if (maxAttempts > 5) throw invalid();
+    }
+
+    private static void validateTiming(Duration requestTimeout, Duration deliveryTimeout, Duration maxBlock,
+                                       Duration sendTimeout, Duration initialBackoff, Duration maxBackoff) {
+        if (deliveryTimeout.toMillis() < requestTimeout.toMillis() + 5
+                || maxBlock.compareTo(sendTimeout) > 0 || deliveryTimeout.compareTo(sendTimeout) > 0
+                || initialBackoff.compareTo(maxBackoff) > 0) throw invalid();
     }
 
     long retryBudgetMs() {
