@@ -10,6 +10,20 @@ not need the `local` profile, Compose database, or local application secrets.
 
 Do not globally enable the `local` profile for the test run.
 
+## JDK 27 reflective final-field warning
+
+`NotificationApiTests.ambientSessionCookieCannotAuthenticateStateChangingRequest`
+uses Spring Security Test's `csrf()` MockMvc post-processor. With JDK 27.0.1.1,
+Spring Security Test 7.1.2, and Spring Framework Core 7.0.10, that upstream helper
+calls `CsrfRequestPostProcessor.postProcessRequest` →
+`WebTestUtils.setCsrfTokenRepository` → `ReflectionTestUtils.setField` →
+`ReflectionUtils.setField` → `Field.set` to replace the final
+`CsrfFilter.tokenRepository`. The warning is test-infrastructure behavior;
+application security configuration does not mutate the field. To print the
+reflective call stack for this test, run it with
+`--illegal-final-field-mutation=debug`. Do not enable final-field mutation
+globally; reassess this note when Spring Security Test is upgraded.
+
 ## Run the complete suite
 
 ```powershell

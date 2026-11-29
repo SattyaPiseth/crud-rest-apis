@@ -51,6 +51,10 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs.addAll(['-Xlint:unchecked', '-Xlint:rawtypes', '-Xlint:deprecation'])
+}
+
 tasks.register('outboxOpsProcess', JavaExec) {
     group = 'verification'
     description = 'Run the test-only persistent outbox operational harness.'
