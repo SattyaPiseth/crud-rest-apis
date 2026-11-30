@@ -136,13 +136,17 @@ cat .jenkins-sonar/jacoco-validation.txt
         stage('SonarQube Analysis') {
             steps {
                 script {
-                    def scannerEnvironmentNames = ['JAVA_HOME', 'PATH', 'SONAR_SCANNER_JAVA_HOME',
-                                                   'SONAR_SCANNER_HOME', 'SONAR_SCANNER_OPTS',
-                                                   'SONAR_SCANNER_JAVA_OPTS', 'SONAR_USER_HOME',
-                                                   'SONAR_HOST_URL', 'SONAR_TOKEN']
-                    def scannerEnvironmentBefore = scannerEnvironmentNames.collectEntries { name ->
-                        [(name): env[name]]
-                    }
+                    def javaHomeBefore = env.JAVA_HOME
+                    def pathBefore = env.PATH
+                    def scannerJavaHomeBefore = env.SONAR_SCANNER_JAVA_HOME
+                    def scannerHomeBefore = env.SONAR_SCANNER_HOME
+                    def scannerSkipJreProvisioningBefore = env.SONAR_SCANNER_SKIP_JRE_PROVISIONING
+                    def scannerJavaExePathBefore = env.SONAR_SCANNER_JAVA_EXE_PATH
+                    def scannerOptsBefore = env.SONAR_SCANNER_OPTS
+                    def scannerJavaOptsBefore = env.SONAR_SCANNER_JAVA_OPTS
+                    def sonarUserHomeBefore = env.SONAR_USER_HOME
+                    def sonarHostUrlBefore = env.SONAR_HOST_URL
+                    def sonarTokenBefore = env.SONAR_TOKEN
                     writeFile file: '.jenkins-sonar/scanner-runtime-evidence.txt', text:
                             "Configured scanner JDK tool: temurin-21\n" +
                             'JDK preflight is not proof of the engine runtime. Confirm the Java version in ' +
@@ -173,9 +177,22 @@ cat .jenkins-sonar/jacoco-validation.txt
                         scanFailure = exception
                     }
 
-                    def leakedEnvironment = scannerEnvironmentNames.findAll { name ->
-                        env[name] != scannerEnvironmentBefore[name]
+                    def leakedEnvironment = []
+                    if (env.JAVA_HOME != javaHomeBefore) leakedEnvironment << 'JAVA_HOME'
+                    if (env.PATH != pathBefore) leakedEnvironment << 'PATH'
+                    if (env.SONAR_SCANNER_JAVA_HOME != scannerJavaHomeBefore) leakedEnvironment << 'SONAR_SCANNER_JAVA_HOME'
+                    if (env.SONAR_SCANNER_HOME != scannerHomeBefore) leakedEnvironment << 'SONAR_SCANNER_HOME'
+                    if (env.SONAR_SCANNER_SKIP_JRE_PROVISIONING != scannerSkipJreProvisioningBefore) {
+                        leakedEnvironment << 'SONAR_SCANNER_SKIP_JRE_PROVISIONING'
                     }
+                    if (env.SONAR_SCANNER_JAVA_EXE_PATH != scannerJavaExePathBefore) {
+                        leakedEnvironment << 'SONAR_SCANNER_JAVA_EXE_PATH'
+                    }
+                    if (env.SONAR_SCANNER_OPTS != scannerOptsBefore) leakedEnvironment << 'SONAR_SCANNER_OPTS'
+                    if (env.SONAR_SCANNER_JAVA_OPTS != scannerJavaOptsBefore) leakedEnvironment << 'SONAR_SCANNER_JAVA_OPTS'
+                    if (env.SONAR_USER_HOME != sonarUserHomeBefore) leakedEnvironment << 'SONAR_USER_HOME'
+                    if (env.SONAR_HOST_URL != sonarHostUrlBefore) leakedEnvironment << 'SONAR_HOST_URL'
+                    if (env.SONAR_TOKEN != sonarTokenBefore) leakedEnvironment << 'SONAR_TOKEN'
                     if (!leakedEnvironment.isEmpty()) {
                         if (scanFailure == null) {
                             error('SonarScanner environment was not restored for: ' + leakedEnvironment.join(', '))

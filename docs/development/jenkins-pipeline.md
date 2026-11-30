@@ -33,9 +33,23 @@ exceeds 30 minutes.
   not which JVM the scanner engine actually used. Confirm the scanner JVM from
   the SonarScanner startup line in that build's console output and retain the
   build URL/SHA with the acceptance record.
-- The pipeline checks the pre-existing values of scanner-related environment
-  variables before and after the Shared Library call and reports only variable
-  names if a value leaked. It never prints their values.
+- The pipeline snapshots scanner-related values through explicit `env.PROPERTY`
+  access before the Shared Library call, including
+  `SONAR_SCANNER_SKIP_JRE_PROVISIONING` and `SONAR_SCANNER_JAVA_EXE_PATH`, then
+  compares them through explicit property access afterward. It reports only
+  variable names, never values. If analysis fails and a value leaked, the
+  pipeline logs the affected names and rethrows the original scanner failure;
+  a restoration issue after successful analysis fails the stage.
+
+Build #4 of the isolated Managed-Scanner-JDK-Acceptance job is partial
+operational acceptance: it verified the requested revisions, agent/JDK
+preflight, all 15 validator fixtures, 42 JUnit reports with 292 executed tests
+and no skips, and JaCoCo structure (21 packages, 2,588 counters). It then
+stopped before SonarQube execution because the Groovy Sandbox rejected dynamic
+`env[name]` access in the restoration check. The check now uses explicit
+environment properties; rerun the isolated acceptance job to verify sandbox
+execution, scanner runtime, analysis, and Quality Gate. Build #4 is not evidence
+of SonarQube analysis or a Quality Gate result.
 
 ## Reports, artifacts, and warnings
 
