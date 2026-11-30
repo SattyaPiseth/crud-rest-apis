@@ -41,15 +41,85 @@ exceeds 30 minutes.
   pipeline logs the affected names and rethrows the original scanner failure;
   a restoration issue after successful analysis fails the stage.
 
-Build #4 of the isolated Managed-Scanner-JDK-Acceptance job is partial
-operational acceptance: it verified the requested revisions, agent/JDK
+Build #4 of the isolated Managed-Scanner-JDK-Acceptance job is the historical
+partial acceptance run. It verified the requested revisions, agent/JDK
 preflight, all 15 validator fixtures, 42 JUnit reports with 292 executed tests
-and no skips, and JaCoCo structure (21 packages, 2,588 counters). It then
-stopped before SonarQube execution because the Groovy Sandbox rejected dynamic
-`env[name]` access in the restoration check. The check now uses explicit
-environment properties; rerun the isolated acceptance job to verify sandbox
-execution, scanner runtime, analysis, and Quality Gate. Build #4 is not evidence
-of SonarQube analysis or a Quality Gate result.
+and no skips, and JaCoCo structure (21 packages, 2,588 counters). It stopped
+before SonarQube execution because the Groovy Sandbox rejected dynamic
+`env[name]` access in the restoration check. Commit
+`63f5ab5688369012279fb696445571f43e038318` replaced dynamic environment lookup
+with explicit properties. Build #4 is not evidence of SonarQube analysis or a
+Quality Gate result; Build #6 below is the successful positive-path rerun.
+
+### Build #6 — isolated positive-path acceptance
+
+The Managed-Scanner-JDK-Acceptance job completed successfully on November 30,
+2026. The evidence supplied for the run is:
+
+| Check | Result |
+|---|---|
+| Jenkins result | [`SUCCESS`, Build #6](https://jenkins.tss.local/job/INFRA-FOLDER/job/LAB/job/SonarQube/job/runSonarScan/job/Managed-Scanner-JDK-Acceptance/6/) |
+| Application commit | `63f5ab5688369012279fb696445571f43e038318` |
+| Shared Library revision | `382ce953e541266589013363a91e8dac44ec02f9` |
+| Application JDK | Temurin `27.0.1.1+4` |
+| Managed scanner JDK preflight | Temurin `21.0.13.1+2` |
+| Scanner engine runtime | Java `21.0.13.1`, executable `/opt/jdks/temurin-21/bin/java` |
+| Report validator | 15/15 fixtures passed |
+| JUnit | 42 XML reports; 292 executed tests; 0 skipped |
+| JaCoCo XML validation | 21 packages; 2,588 counters |
+| SonarQube project | `crud-rest-apis-acceptance` |
+| Compute-engine task | `b32d6d0f-1ff1-4b93-82e9-1ad2349804b4` |
+| Analysis ID | `0dfa80be-e725-4ba9-8569-1c877ce7230d` |
+| JaCoCo import | Console lines 429–431: JaCoCo XML Report Importer; importing 1 report; sensor completed successfully |
+| Quality Gate | `OK` |
+| Scanner environment check | Passed; the Build #4 Sandbox rejection was not reproduced |
+
+This establishes successful positive-path execution for the isolated
+acceptance project and exact application revision. The console explicitly
+records the JaCoCo XML importer processing one report and completing
+successfully; this is direct coverage-import evidence, separate from local XML
+validation and the Quality Gate result.
+
+### Remaining acceptance boundaries
+
+- **Negative paths:** The 15 validator fixtures exercise invalid/missing/empty
+  XML, inconsistent and all-skipped test reports, external DTD/entity rejection,
+  and invalid JaCoCo inputs. Build #6 was a successful run; it did not exercise
+  pipeline rejection for a wrong/missing `EXPECTED_SHA` or project key, a
+  failed Quality Gate, scanner failure with an environment mutation, or the
+  restoration-leak failure path. Validate those in an isolated job without
+  production credentials, and confirm the original scanner failure is not
+  masked.
+- **Bootstrap/launcher JVM:** Build #6 identifies the scanner engine JVM and
+  executable. The supplied evidence does not separately identify a distinct
+  scanner bootstrap/launcher JVM. If the scanner starts a separate JVM, capture
+  its runtime from the startup log; otherwise record that the engine and
+  bootstrap use the same process/runtime.
+- **Archived artifacts and credential scope:** Both pipeline allowlists retain
+  JaCoCo reports, JUnit XML, checked-out SHA, JDK preflight, validation
+  summaries, and accessor signatures; the post action also retains the
+  scanner-runtime reminder. Raw scanner properties, classpaths, debug logs,
+  and environment dumps are excluded. A prior local sample review found Kafka
+  client configuration, Testcontainers details, and local host/port metadata
+  in JUnit `system-out`; the sampled SASL credential fields were `null`, and no
+  credential value was found in the portions inspected. Those were local
+  samples, not Build #6's archived files. The Build #6 URL is now recorded
+  above, but its archive payload could not be retrieved from this environment
+  (the private Jenkins request failed), so the actual archived files remain
+  unverified. Likewise, the acceptance pipeline fixes the project key to
+  `crud-rest-apis-acceptance` and the run reports that project, but the
+  Jenkins credential's server-side permissions were not visible in the
+  pipeline source or available evidence. Do not treat project-key isolation as
+  proof of credential scope; verify archive contents and that the credential
+  is restricted to the acceptance project in the authorized Jenkins/SonarQube
+  administration interface before broader use.
+- **Operational acceptance:** This run used the separate
+  `crud-rest-apis-acceptance` SonarQube project and is not production-pipeline
+  or application production-readiness evidence. Before treating the normal
+  pipeline as accepted, run it against the exact merged SHA with its approved
+  project-scoped credential, verify the artifact contents and scanner/coverage
+  evidence, and record its analysis and Quality Gate. Secured Kafka operations
+  and application deployment readiness are separate acceptance activities.
 
 ## Reports, artifacts, and warnings
 
