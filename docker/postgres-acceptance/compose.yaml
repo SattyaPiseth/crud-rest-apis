@@ -1,0 +1,70 @@
+name: crud-rest-apis-kafka-acceptance-postgres
+
+services:
+  postgres:
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    stop_grace_period: 60s
+    cpus: ${POSTGRES_CPUS:?Set an operator-approved PostgreSQL CPU limit}
+    mem_limit: ${POSTGRES_MEMORY_LIMIT:?Set an operator-approved PostgreSQL memory limit}
+    shm_size: ${POSTGRES_SHM_SIZE:?Set an operator-approved PostgreSQL shared-memory size}
+    environment:
+      POSTGRES_DB: crud_rest_apis
+      POSTGRES_USER: ${POSTGRES_BOOTSTRAP_USER:?Set a protected bootstrap administrator role name}
+      POSTGRES_PASSWORD_FILE: /run/postgres-protected/bootstrap-password
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+      PGDATA: /var/lib/postgresql/18/docker
+    command:
+      - postgres
+      - -c
+      - hba_file=/run/postgres-protected/pg_hba.conf
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/run/postgres-protected/server.crt
+      - -c
+      - ssl_key_file=/run/postgres-protected/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - listen_addresses=*
+    ports:
+      - target: 5432
+        published: ${POSTGRES_BIND_PORT:?Set an operator-approved PostgreSQL host port}
+        host_ip: ${POSTGRES_PRIVATE_BIND_IP:?Bind PostgreSQL only to its approved private address}
+        protocol: tcp
+    volumes:
+      - type: volume
+        source: acceptance-data
+        target: /var/lib/postgresql
+      - type: bind
+        source: ${POSTGRES_PROTECTED_FILES_DIR:?Set the protected HBA, certificate, and password file directory outside the repository}
+        target: /run/postgres-protected
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -q -h /var/run/postgresql -d postgres
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    networks:
+      - acceptance-db
+
+networks:
+  acceptance-db:
+    driver: bridge
+
+volumes:
+  acceptance-data:
+    name: ${POSTGRES_VOLUME_NAME:?Supply a unique acceptance-only named volume}

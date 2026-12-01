@@ -1,0 +1,94 @@
+name: kafka-acceptance
+
+services:
+  broker:
+    image: apache/kafka:4.1.2@sha256:5cc2a2fd93fa2687b44015eee04fb2c3edd9e526bd64bf8bec5ff1e268772e0e
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 120s
+    cpus: ${KAFKA_BROKER_CPUS:?Set an operator-approved broker CPU limit}
+    mem_limit: ${KAFKA_BROKER_MEMORY_LIMIT:?Set an operator-approved broker memory limit}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      KAFKA_HEAP_OPTS: ${KAFKA_BROKER_HEAP_OPTS:?Set a broker JVM heap below its memory limit}
+      LOG_DIR: /var/log/kafka
+    command:
+      - /opt/kafka/bin/kafka-server-start.sh
+      - /mnt/shared/config/server.properties
+    volumes:
+      - type: bind
+        source: ${KAFKA_BROKER_CONFIG_DIR:?Set the protected rendered broker config directory}
+        target: /mnt/shared/config
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${KAFKA_BROKER_SECRETS_DIR:?Set the broker secret directory outside the repository}
+        target: /etc/kafka/secrets
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${KAFKA_BROKER_DATA_DIR:?Set the persistent broker data directory}
+        target: /var/lib/kafka/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${KAFKA_BROKER_LOG_DIR:?Set the persistent broker process-log directory}
+        target: /var/log/kafka
+        bind:
+          create_host_path: false
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  controller:
+    image: apache/kafka:4.1.2@sha256:5cc2a2fd93fa2687b44015eee04fb2c3edd9e526bd64bf8bec5ff1e268772e0e
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 120s
+    cpus: ${KAFKA_CONTROLLER_CPUS:?Set an operator-approved controller CPU limit}
+    mem_limit: ${KAFKA_CONTROLLER_MEMORY_LIMIT:?Set an operator-approved controller memory limit}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      KAFKA_HEAP_OPTS: ${KAFKA_CONTROLLER_HEAP_OPTS:?Set a controller JVM heap below its memory limit}
+      LOG_DIR: /var/log/kafka
+    command:
+      - /opt/kafka/bin/kafka-server-start.sh
+      - /mnt/shared/config/server.properties
+    volumes:
+      - type: bind
+        source: ${KAFKA_CONTROLLER_CONFIG_DIR:?Set the protected rendered controller config directory}
+        target: /mnt/shared/config
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${KAFKA_CONTROLLER_SECRETS_DIR:?Set the controller secret directory outside the repository}
+        target: /etc/kafka/secrets
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${KAFKA_CONTROLLER_DATA_DIR:?Set the persistent controller data directory}
+        target: /var/lib/kafka/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${KAFKA_CONTROLLER_LOG_DIR:?Set the persistent controller process-log directory}
+        target: /var/log/kafka
+        bind:
+          create_host_path: false
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"

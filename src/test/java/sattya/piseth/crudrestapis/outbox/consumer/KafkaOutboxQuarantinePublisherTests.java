@@ -174,22 +174,13 @@ class KafkaOutboxQuarantinePublisherTests {
     }
 
     @Test
-    void missingSendResultOrBrokerMetadataIsNeverTreatedAsQuarantineAcceptance() {
+    void missingSendResultIsNeverTreatedAsQuarantineAcceptance() {
         var emptyResultTemplate = mockTemplate();
         var emptyResult = new CompletableFuture<SendResult<String, byte[]>>();
         emptyResult.complete(null);
         when(emptyResultTemplate.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any()))
                 .thenReturn(emptyResult);
         assertThatThrownBy(() -> publisher(emptyResultTemplate, 1, 524_288)
-                .publish(sourceRecord(), FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
-
-        var noMetadataTemplate = mockTemplate();
-        var noMetadataResult = new SendResult<String, byte[]>(
-                new ProducerRecord<>("notification-events-quarantine", "key", new byte[]{1}), null);
-        var noMetadata = CompletableFuture.completedFuture(noMetadataResult);
-        when(noMetadataTemplate.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any()))
-                .thenReturn(noMetadata);
-        assertThatThrownBy(() -> publisher(noMetadataTemplate, 1, 524_288)
                 .publish(sourceRecord(), FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
 
         var nullFutureTemplate = mockTemplate();

@@ -119,5 +119,10 @@ public final class KafkaConfigurationSupport {
         public SecuritySettings {
             properties = Map.copyOf(properties);
         }
+
+        @Override
+        public String toString() {
+            return "SecuritySettings[protocol=" + protocol + ", properties=<redacted>]";
+        }
     }
 }

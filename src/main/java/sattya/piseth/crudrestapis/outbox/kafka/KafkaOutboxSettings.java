@@ -29,6 +29,16 @@ public record KafkaOutboxSettings(List<String> bootstrapServers, String security
         routes = Map.copyOf(routes);
     }
 
+    @Override
+    public String toString() {
+        return "KafkaOutboxSettings[bootstrapServers=" + bootstrapServers + ", securityProtocol=" + securityProtocol
+                + ", securityProperties=<redacted>, routes=" + routes + ", maxRecordBytes=" + maxRecordBytes
+                + ", producerMaxRequestBytes=" + producerMaxRequestBytes + ", brokerMaxMessageBytes="
+                + brokerMaxMessageBytes + ", consumerMaxFetchBytes=" + consumerMaxFetchBytes
+                + ", requestTimeoutMs=" + requestTimeoutMs + ", deliveryTimeoutMs=" + deliveryTimeoutMs
+                + ", maxBlockMs=" + maxBlockMs + "]";
+    }
+
     public static KafkaOutboxSettings from(Environment environment) {
         var servers = bootstrapServers(environment);
         var protocol = securityProtocol(environment);

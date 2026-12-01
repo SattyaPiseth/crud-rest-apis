@@ -1,0 +1,10 @@
+# Non-runnable template. Render outside Git and replace all <...> inputs.
+# Only local container administration uses a Unix socket; TCP requires TLS.
+local all all scram-sha-256
+hostnossl all all 0.0.0.0/0 reject
+hostnossl all all ::/0 reject
+hostssl crud_rest_apis <POSTGRES_BOOTSTRAP_USER> <APPROVED_DBA_CIDR> scram-sha-256
+hostssl crud_rest_apis <APPROVED_MIGRATION_ROLE> <APPROVED_MIGRATION_CIDR> scram-sha-256
+hostssl crud_rest_apis <APPROVED_APPLICATION_ROLE> <APPROVED_RUNNER_CIDR> scram-sha-256
+hostssl crud_rest_apis crud_outbox <APPROVED_RUNNER_CIDR> scram-sha-256
+hostssl crud_rest_apis crud_event_consumer <APPROVED_RUNNER_CIDR> scram-sha-256

@@ -50,6 +50,16 @@ class OutboxReceiptSettingsTests {
     }
 
     @Test
+    void settingsDiagnosticRedactsDatabaseCredentialsAndTenantIdentifiers() {
+        var settings = new OutboxReceiptSettings(List.of(TENANT), "receipt-producer", "receipt-consumer",
+                "jdbc:postgresql://db.internal/notifications", "database-password-sentinel");
+
+        assertThat(settings.toString())
+                .contains("tenantCount=1", "producerId=receipt-producer", "jdbcUrl=<redacted>", "password=<redacted>")
+                .doesNotContain("database-password-sentinel", "db.internal", TENANT.toString());
+    }
+
+    @Test
     void rejectsInvalidIdentityDatabaseUrlAndPasswordValues() {
         assertInvalid("-producer", "consumer", "jdbc:postgresql://localhost/notifications", "password");
         assertInvalid("producer", "c".repeat(101), "jdbc:postgresql://localhost/notifications", "password");

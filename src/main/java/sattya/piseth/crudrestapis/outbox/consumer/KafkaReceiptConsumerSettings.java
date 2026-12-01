@@ -22,6 +22,18 @@ record KafkaReceiptConsumerSettings(List<String> bootstrapServers, String securi
         securityProperties = Map.copyOf(securityProperties);
     }
 
+    @Override
+    public String toString() {
+        return "KafkaReceiptConsumerSettings[bootstrapServers=" + bootstrapServers + ", securityProtocol="
+                + securityProtocol + ", securityProperties=<redacted>, groupId=" + groupId + ", sourceTopic="
+                + sourceTopic + ", maxRecordBytes=" + maxRecordBytes + ", maxPartitionFetchBytes="
+                + maxPartitionFetchBytes + ", concurrency=" + concurrency + ", databaseMaxAttempts="
+                + databaseMaxAttempts + ", databaseInitialBackoff=" + databaseInitialBackoff
+                + ", databaseMaxBackoff=" + databaseMaxBackoff + ", maxPollIntervalMs=" + maxPollIntervalMs
+                + ", pollTimeout=" + pollTimeout + ", commitTimeout=" + commitTimeout
+                + ", shutdownTimeout=" + shutdownTimeout + "]";
+    }
+
     static KafkaReceiptConsumerSettings from(Environment environment) {
         var servers = KafkaConfigurationSupport.bootstrapServers(environment,
                 "app.outbox.consumer.kafka.bootstrap-servers", INVALID_CONFIGURATION_MESSAGE);

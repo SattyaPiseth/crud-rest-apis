@@ -22,6 +22,19 @@ class KafkaQuarantineSettingsTests {
     }
 
     @Test
+    void settingsDiagnosticRedactsSecurityProperties() {
+        var secured = environment()
+                .withProperty("app.outbox.consumer.quarantine.kafka.security.protocol", "SASL_SSL")
+                .withProperty("app.outbox.consumer.quarantine.kafka.security-properties.sasl.mechanism", "SCRAM-SHA-512")
+                .withProperty("app.outbox.consumer.quarantine.kafka.security-properties.sasl.jaas.config", "jaas-sentinel")
+                .withProperty("app.outbox.consumer.quarantine.kafka.security-properties.ssl.truststore.password", "tls-sentinel");
+
+        assertThat(KafkaQuarantineSettings.from(secured).toString())
+                .contains("topic=notification-events-quarantine", "securityProperties=<redacted>")
+                .doesNotContain("jaas-sentinel", "tls-sentinel");
+    }
+
+    @Test
     void acceptsSaslSettingsAndRetryBudgetSaturatesAtMaximumBackoff() {
         var environment = environment()
                 .withProperty("app.outbox.consumer.quarantine.kafka.security.protocol", "SASL_PLAINTEXT")
