@@ -113,9 +113,13 @@ public class LateAcknowledgmentTestConfiguration {
         }
 
         @Override
-        public void close() {}
+        public void close() {
+            // No instance resources to close; the test releases the shared acknowledgment gate in its cleanup.
+        }
 
         @Override
-        public void configure(Map<String, ?> configs) {}
+        public void configure(Map<String, ?> configs) {
+            // The test controls the shared acknowledgment gate directly; no producer configuration is needed.
+        }
     }
 }

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name = "app.outbox.consumer.enabled", havingValue = "true")
 public class OutboxConsumerHealthIndicator implements HealthIndicator {
+    private static final String COMPONENT_DETAIL = "component";
     private final KafkaListenerEndpointRegistry registry;
     private final OutboxReceiptStore receiptStore;
 
@@ -22,12 +23,12 @@ public class OutboxConsumerHealthIndicator implements HealthIndicator {
     public Health health() {
         var container = registry.getListenerContainer("outboxReceiptListener");
         if (container == null || !container.isRunning())
-            return Health.outOfService().withDetail("component", "outbox-receipt-consumer").build();
+            return Health.outOfService().withDetail(COMPONENT_DETAIL, "outbox-receipt-consumer").build();
         try {
             receiptStore.healthCheck();
-            return Health.up().withDetail("component", "outbox-receipt-consumer").build();
+            return Health.up().withDetail(COMPONENT_DETAIL, "outbox-receipt-consumer").build();
         } catch (DataAccessException failure) {
-            return Health.down().withDetail("component", "outbox-receipt-database").build();
+            return Health.down().withDetail(COMPONENT_DETAIL, "outbox-receipt-database").build();
         }
     }
 }

@@ -77,6 +77,25 @@ class KafkaOutboxQuarantinePublisherTests {
     }
 
     @Test
+    void successfulRetryPreservesRecordAndStopsFurtherAttempts() {
+        var template = mockTemplate();
+        var sentRecords = new ArrayList<ProducerRecord<String, byte[]>>();
+        var failed = new CompletableFuture<SendResult<String, byte[]>>();
+        failed.completeExceptionally(new IllegalStateException("acknowledgment unavailable"));
+        when(template.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any())).thenAnswer(invocation -> {
+            sentRecords.add(invocation.getArgument(0));
+            return sentRecords.size() == 1 ? failed : completedSend();
+        });
+
+        publisher(template, 3, 524_288).publish(sourceRecord(), FAILURE_CODE);
+
+        assertThat(sentRecords).hasSize(2);
+        assertThat(sentRecords.get(1).key()).isEqualTo(sentRecords.get(0).key());
+        assertThat(sentRecords.get(1).value()).containsExactly(sentRecords.get(0).value());
+        assertThat(failed.isCompletedExceptionally()).isTrue();
+    }
+
+    @Test
     void oversizedQuarantineRecordDoesNotAttemptPublication() {
         var template = mockTemplate();
 

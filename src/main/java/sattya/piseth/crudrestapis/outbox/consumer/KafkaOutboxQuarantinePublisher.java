@@ -37,7 +37,25 @@ public final class KafkaOutboxQuarantinePublisher {
 
     public void publish(ConsumerRecord<byte[], byte[]> source, String failureCode) {
         if (!quarantineSettings.acceptsFailureCode(failureCode)) throw new IllegalArgumentException("Invalid quarantine failure code");
-        final byte[] value;
+        var value = serializeEnvelope(source, failureCode);
+        var key = identity(source);
+        if (!KafkaRecordSize.withinLimit(key.getBytes(StandardCharsets.UTF_8), value,
+                quarantineSettings.maxRecordBytes())) throw new QuarantinePublicationException();
+        long backoffMs = quarantineSettings.initialBackoff().toMillis();
+        for (int attempt = 1; attempt <= quarantineSettings.maxAttempts(); attempt++) {
+            metrics.quarantineAttempt();
+            if (sendAttempt(key, value)) return;
+            if (attempt < quarantineSettings.maxAttempts()) {
+                await(backoffMs);
+                backoffMs = backoffMs >= quarantineSettings.maxBackoff().toMillis() / 2
+                        ? quarantineSettings.maxBackoff().toMillis() : backoffMs * 2;
+            }
+        }
+        metrics.quarantineFailed();
+        throw new QuarantinePublicationException();
+    }
+
+    private byte[] serializeEnvelope(ConsumerRecord<byte[], byte[]> source, String failureCode) {
         try {
             var envelope = new LinkedHashMap<String, Object>();
             envelope.put("consumerGroup", consumerSettings.groupId());
@@ -47,42 +65,32 @@ public final class KafkaOutboxQuarantinePublisher {
             envelope.put("failureCode", failureCode);
             envelope.put("sourceKeyBase64", source.key() == null ? null : Base64.getEncoder().encodeToString(source.key()));
             envelope.put("sourceValueBase64", source.value() == null ? null : Base64.getEncoder().encodeToString(source.value()));
-            value = objectMapper.writeValueAsString(envelope).getBytes(StandardCharsets.UTF_8);
+            return objectMapper.writeValueAsString(envelope).getBytes(StandardCharsets.UTF_8);
         } catch (RuntimeException _) {
             throw new QuarantinePublicationException();
         }
-        var key = identity(source);
-        if (!KafkaRecordSize.withinLimit(key.getBytes(StandardCharsets.UTF_8), value,
-                quarantineSettings.maxRecordBytes())) throw new QuarantinePublicationException();
-        long backoffMs = quarantineSettings.initialBackoff().toMillis();
-        for (int attempt = 1; attempt <= quarantineSettings.maxAttempts(); attempt++) {
-            metrics.quarantineAttempt();
-            var deadline = System.nanoTime() + quarantineSettings.sendTimeout().toNanos();
-            java.util.concurrent.CompletableFuture<SendResult<String, byte[]>> sent = null;
-            try {
-                sent = kafkaTemplate.send(new ProducerRecord<>(quarantineSettings.topic(), key, value));
-                var remaining = deadline - System.nanoTime();
-                if (remaining <= 0) throw new TimeoutException();
-                var result = sent.get(remaining, TimeUnit.NANOSECONDS);
-                if (result != null && result.getRecordMetadata() != null) {
-                    metrics.quarantineAccepted();
-                    return;
-                }
-            } catch (InterruptedException interrupted) {
-                sent.cancel(true);
-                Thread.currentThread().interrupt();
-                throw new QuarantinePublicationException();
-            } catch (ExecutionException | TimeoutException | RuntimeException failure) {
-                if (sent != null) sent.cancel(true);
+    }
+
+    private boolean sendAttempt(String key, byte[] value) {
+        var deadline = System.nanoTime() + quarantineSettings.sendTimeout().toNanos();
+        java.util.concurrent.CompletableFuture<SendResult<String, byte[]>> sent = null;
+        try {
+            sent = kafkaTemplate.send(new ProducerRecord<>(quarantineSettings.topic(), key, value));
+            var remaining = deadline - System.nanoTime();
+            if (remaining <= 0) throw new TimeoutException();
+            var result = sent.get(remaining, TimeUnit.NANOSECONDS);
+            if (result != null && result.getRecordMetadata() != null) {
+                metrics.quarantineAccepted();
+                return true;
             }
-            if (attempt < quarantineSettings.maxAttempts()) {
-                await(backoffMs);
-                backoffMs = backoffMs >= quarantineSettings.maxBackoff().toMillis() / 2
-                        ? quarantineSettings.maxBackoff().toMillis() : backoffMs * 2;
-            }
+        } catch (InterruptedException interrupted) {
+            sent.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new QuarantinePublicationException();
+        } catch (ExecutionException | TimeoutException | RuntimeException failure) {
+            if (sent != null) sent.cancel(true);
         }
-        metrics.quarantineFailed();
-        throw new QuarantinePublicationException();
+        return false;
     }
 
     private String identity(ConsumerRecord<byte[], byte[]> source) {
