@@ -12,6 +12,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
+import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
@@ -191,6 +192,38 @@ class KafkaOutboxQuarantinePublisherTests {
     }
 
     @Test
+    void missingBrokerOffsetExhaustsRetriesWithoutAcceptance() {
+        var template = mockTemplate();
+        var metrics = mock(OutboxConsumerMetrics.class);
+        when(template.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any()))
+                .thenReturn(completedSend(-1));
+
+        assertThatThrownBy(() -> publisher(template, 2, 524_288, new ObjectMapper(), "5s", metrics)
+                .publish(sourceRecord(), FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
+
+        verify(template, times(2)).send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any());
+        verify(metrics, times(2)).quarantineAttempt();
+        verify(metrics).quarantineFailed();
+        org.mockito.Mockito.verifyNoMoreInteractions(metrics);
+    }
+
+    @Test
+    void missingBrokerOffsetCanRetryToAnAcknowledgedOffsetZero() {
+        var template = mockTemplate();
+        var metrics = mock(OutboxConsumerMetrics.class);
+        when(template.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any()))
+                .thenReturn(completedSend(-1)).thenReturn(completedSend(0));
+
+        publisher(template, 3, 524_288, new ObjectMapper(), "5s", metrics)
+                .publish(sourceRecord(), FAILURE_CODE);
+
+        verify(template, times(2)).send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any());
+        verify(metrics, times(2)).quarantineAttempt();
+        verify(metrics).quarantineAccepted();
+        org.mockito.Mockito.verifyNoMoreInteractions(metrics);
+    }
+
+    @Test
     void interruptedSendAndRetryWaitRestoreTheInterruptFlag() throws Exception {
         var interruptedSend = new CompletableFuture<SendResult<String, byte[]>>() {
             @Override
@@ -244,6 +277,14 @@ class KafkaOutboxQuarantinePublisherTests {
     private static KafkaOutboxQuarantinePublisher publisher(KafkaTemplate<String, byte[]> template,
                                                              int attempts, int maxRecordBytes,
                                                              ObjectMapper objectMapper, String sendTimeout) {
+        return publisher(template, attempts, maxRecordBytes, objectMapper, sendTimeout,
+                new OutboxConsumerMetrics(new SimpleMeterRegistry()));
+    }
+
+    private static KafkaOutboxQuarantinePublisher publisher(KafkaTemplate<String, byte[]> template,
+                                                             int attempts, int maxRecordBytes,
+                                                             ObjectMapper objectMapper, String sendTimeout,
+                                                             OutboxConsumerMetrics metrics) {
         var environment = new MockEnvironment()
                 .withProperty("app.outbox.consumer.kafka.bootstrap-servers", "localhost:9092")
                 .withProperty("app.outbox.consumer.kafka.security.protocol", "PLAINTEXT")
@@ -262,7 +303,7 @@ class KafkaOutboxQuarantinePublisherTests {
                 .withProperty("app.outbox.consumer.quarantine.max-record-bytes", Integer.toString(maxRecordBytes));
         return new KafkaOutboxQuarantinePublisher(template, objectMapper,
                 KafkaReceiptConsumerSettings.from(environment), KafkaQuarantineSettings.from(environment),
-                new OutboxConsumerMetrics(new SimpleMeterRegistry()));
+                metrics);
     }
 
     private static ConsumerRecord<byte[], byte[]> sourceRecord() {
@@ -275,12 +316,13 @@ class KafkaOutboxQuarantinePublisherTests {
         return (KafkaTemplate<String, byte[]>) mock(KafkaTemplate.class);
     }
 
-    @SuppressWarnings("unchecked")
     private static CompletableFuture<SendResult<String, byte[]>> completedSend() {
-        var future = new CompletableFuture<SendResult<String, byte[]>>();
-        var result = (SendResult<String, byte[]>) mock(SendResult.class);
-        when(result.getRecordMetadata()).thenReturn(mock(RecordMetadata.class));
-        future.complete(result);
-        return future;
+        return completedSend(0);
+    }
+
+    private static CompletableFuture<SendResult<String, byte[]>> completedSend(long offset) {
+        var record = new ProducerRecord<String, byte[]>("notification-events-quarantine", "key", new byte[0]);
+        var metadata = new RecordMetadata(new TopicPartition(record.topic(), 0), offset, 0, 0L, 3, 0);
+        return CompletableFuture.completedFuture(new SendResult<>(record, metadata));
     }
 }
