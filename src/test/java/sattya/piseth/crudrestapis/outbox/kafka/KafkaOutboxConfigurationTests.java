@@ -21,6 +21,18 @@ class KafkaOutboxConfigurationTests {
     }
 
     @Test
+    void settingsDiagnosticRedactsSecurityProperties() {
+        var settings = new KafkaOutboxSettings(java.util.List.of("localhost:9092"), "SASL_SSL",
+                java.util.Map.of("sasl.jaas.config", "jaas-sentinel", "ssl.truststore.password", "tls-sentinel"),
+                java.util.Map.of(new KafkaOutboxSettings.RouteKey("notification.created", 1), "events-v1"),
+                1024, 2048, 2048, 2048, 1000, 2000, 500);
+
+        assertThat(settings.toString())
+                .contains("securityProtocol=SASL_SSL", "securityProperties=<redacted>", "events-v1")
+                .doesNotContain("jaas-sentinel", "tls-sentinel");
+    }
+
+    @Test
     void enabledKafkaConfigurationCreatesExactlyOnePublisher() {
         context.withPropertyValues("app.outbox.enabled=true", "app.outbox.kafka.enabled=true",
                         "app.outbox.kafka.bootstrap-servers=localhost:9092",

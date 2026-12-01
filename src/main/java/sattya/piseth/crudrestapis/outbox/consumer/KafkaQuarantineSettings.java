@@ -25,6 +25,18 @@ record KafkaQuarantineSettings(List<String> bootstrapServers, String securityPro
         securityProperties = Map.copyOf(securityProperties);
     }
 
+    @Override
+    public String toString() {
+        return "KafkaQuarantineSettings[bootstrapServers=" + bootstrapServers + ", securityProtocol="
+                + securityProtocol + ", securityProperties=<redacted>, topic=" + topic + ", maxRecordBytes="
+                + maxRecordBytes + ", producerMaxRequestBytes=" + producerMaxRequestBytes
+                + ", brokerMaxMessageBytes=" + brokerMaxMessageBytes + ", consumerMaxFetchBytes="
+                + consumerMaxFetchBytes + ", requestTimeoutMs=" + requestTimeoutMs + ", deliveryTimeoutMs="
+                + deliveryTimeoutMs + ", maxBlockMs=" + maxBlockMs + ", maxAttempts=" + maxAttempts
+                + ", sendTimeout=" + sendTimeout + ", initialBackoff=" + initialBackoff
+                + ", maxBackoff=" + maxBackoff + "]";
+    }
+
     static KafkaQuarantineSettings from(Environment environment) {
         var servers = KafkaConfigurationSupport.bootstrapServers(environment,
                 "app.outbox.consumer.quarantine.kafka.bootstrap-servers", INVALID_CONFIGURATION_MESSAGE);

@@ -35,6 +35,15 @@ class KafkaConfigurationSupportTests {
         assertThat(byteProperties).containsEntry(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);
     }
 
+    @Test
+    void securitySettingsDiagnosticRedactsProperties() {
+        var settings = new KafkaConfigurationSupport.SecuritySettings("SASL_SSL",
+                Map.of("sasl.jaas.config", "jaas-sentinel", "ssl.truststore.password", "tls-sentinel"));
+
+        assertThat(settings.toString()).contains("protocol=SASL_SSL", "properties=<redacted>")
+                .doesNotContain("jaas-sentinel", "tls-sentinel");
+    }
+
     private static Map<String, Object> producerProperties(Class<?> valueSerializer) {
         return KafkaConfigurationSupport.producerProperties(List.of("localhost:9092", "broker:9092"),
                 valueSerializer, new KafkaConfigurationSupport.ProducerTuning(2_000, 4_000, 1_000, 524_288),

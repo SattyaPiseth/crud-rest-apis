@@ -1,0 +1,11 @@
+# Loaded only when the secured Spring profile is explicitly activated.
+# Integrations remain disabled until enabled through approved runtime configuration.
+app:
+  api:
+    enabled: false
+  outbox:
+    enabled: false
+    kafka:
+      enabled: false
+    consumer:
+      enabled: false

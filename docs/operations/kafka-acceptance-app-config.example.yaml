@@ -1,0 +1,123 @@
+# Non-runnable example. Do not copy into active application.yaml unchanged.
+# Replace every <...> and provide all ${...} values through approved external
+# configuration/secret delivery. Keep all activation flags false until the
+# exact Stage B SHA, broker, topics, TLS/SASL identities, DB roles, and fixtures
+# have separate operator approval.
+
+spring:
+  profiles:
+    active: secured
+  datasource:
+    # URL uses sslmode=verify-full and approved CA; omit userinfo and
+    # credential query parameters.
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+  flyway:
+    enabled: false
+  sql:
+    init:
+      mode: never
+
+app:
+  api:
+    enabled: false
+  outbox:
+    enabled: false
+    # All JDBC URLs use sslmode=verify-full and omit userinfo and credential query parameters.
+    jdbc-url: ${APP_OUTBOX_JDBC_URL}
+    password: ${APP_OUTBOX_PASSWORD}
+    tenants:
+      - ${ACCEPTANCE_TENANT_ID_1}
+    concurrency: ${OUTBOX_CONCURRENCY}
+    batch-size: ${OUTBOX_BATCH_SIZE}
+    max-attempts: ${OUTBOX_MAX_ATTEMPTS}
+    poll-interval: ${OUTBOX_POLL_INTERVAL}
+    publication-timeout: ${OUTBOX_PUBLICATION_TIMEOUT}
+    lease-duration: ${OUTBOX_LEASE_DURATION}
+    finalization-margin: ${OUTBOX_FINALIZATION_MARGIN}
+    initial-retry: ${OUTBOX_INITIAL_RETRY}
+    max-retry: ${OUTBOX_MAX_RETRY}
+    shutdown-timeout: ${OUTBOX_SHUTDOWN_TIMEOUT}
+    kafka:
+      enabled: false
+      bootstrap-servers: ${OUTBOX_KAFKA_BOOTSTRAP_SERVERS}
+      security:
+        protocol: SASL_SSL
+      security-principal: ${OUTBOX_KAFKA_PRINCIPAL}
+      security-properties:
+        sasl.mechanism: SCRAM-SHA-512
+        sasl.jaas.config: ${OUTBOX_KAFKA_SASL_JAAS_CONFIG}
+        ssl.truststore.location: ${OUTBOX_KAFKA_TRUSTSTORE_PATH}
+        ssl.truststore.password: ${OUTBOX_KAFKA_TRUSTSTORE_PASSWORD}
+        ssl.endpoint.identification.algorithm: https
+        ssl.enabled.protocols: TLSv1.2,TLSv1.3
+      routes:
+        - event-type: notification.created
+          schema-version: 1
+          topic: ${OUTBOX_NOTIFICATION_CREATED_TOPIC}
+      max-record-bytes: ${OUTBOX_MAX_RECORD_BYTES}
+      producer-max-request-bytes: ${OUTBOX_PRODUCER_MAX_REQUEST_BYTES}
+      broker-max-message-bytes: ${OUTBOX_BROKER_MAX_MESSAGE_BYTES}
+      consumer-max-fetch-bytes: ${OUTBOX_CONSUMER_MAX_FETCH_BYTES}
+      request-timeout: ${OUTBOX_REQUEST_TIMEOUT}
+      delivery-timeout: ${OUTBOX_DELIVERY_TIMEOUT}
+      max-block: ${OUTBOX_MAX_BLOCK}
+
+    consumer:
+      enabled: false
+      kafka:
+        bootstrap-servers: ${RECEIPT_KAFKA_BOOTSTRAP_SERVERS}
+        security:
+          protocol: SASL_SSL
+        security-principal: ${RECEIPT_KAFKA_PRINCIPAL}
+        security-properties:
+          sasl.mechanism: SCRAM-SHA-512
+          sasl.jaas.config: ${RECEIPT_KAFKA_SASL_JAAS_CONFIG}
+          ssl.truststore.location: ${RECEIPT_KAFKA_TRUSTSTORE_PATH}
+          ssl.truststore.password: ${RECEIPT_KAFKA_TRUSTSTORE_PASSWORD}
+          ssl.endpoint.identification.algorithm: https
+          ssl.enabled.protocols: TLSv1.2,TLSv1.3
+      group-id: ${RECEIPT_KAFKA_GROUP_ID}
+      source-topic: ${OUTBOX_NOTIFICATION_CREATED_TOPIC}
+      tenants:
+        - ${ACCEPTANCE_TENANT_ID_1}
+      producer-id: ${OUTBOX_TRUSTED_PRODUCER_ID}
+      consumer-name: ${OUTBOX_RECEIPT_CONSUMER_NAME}
+      jdbc-url: ${OUTBOX_RECEIPT_JDBC_URL}
+      password: ${OUTBOX_RECEIPT_DB_PASSWORD}
+      max-record-bytes: ${RECEIPT_MAX_RECORD_BYTES}
+      max-partition-fetch-bytes: ${RECEIPT_MAX_PARTITION_FETCH_BYTES}
+      concurrency: ${RECEIPT_CONSUMER_CONCURRENCY}
+      database-retry-attempts: ${RECEIPT_DB_RETRY_ATTEMPTS}
+      database-retry-initial-backoff: ${RECEIPT_DB_RETRY_INITIAL_BACKOFF}
+      database-retry-max-backoff: ${RECEIPT_DB_RETRY_MAX_BACKOFF}
+      max-poll-interval: ${RECEIPT_MAX_POLL_INTERVAL}
+      poll-timeout: ${RECEIPT_POLL_TIMEOUT}
+      commit-timeout: ${RECEIPT_COMMIT_TIMEOUT}
+      shutdown-timeout: ${RECEIPT_SHUTDOWN_TIMEOUT}
+      quarantine:
+        kafka:
+          bootstrap-servers: ${QUARANTINE_KAFKA_BOOTSTRAP_SERVERS}
+          security:
+            protocol: SASL_SSL
+          security-principal: ${QUARANTINE_KAFKA_PRINCIPAL}
+          security-properties:
+            sasl.mechanism: SCRAM-SHA-512
+            sasl.jaas.config: ${QUARANTINE_KAFKA_SASL_JAAS_CONFIG}
+            ssl.truststore.location: ${QUARANTINE_KAFKA_TRUSTSTORE_PATH}
+            ssl.truststore.password: ${QUARANTINE_KAFKA_TRUSTSTORE_PASSWORD}
+            ssl.endpoint.identification.algorithm: https
+            ssl.enabled.protocols: TLSv1.2,TLSv1.3
+        topic: ${OUTBOX_QUARANTINE_TOPIC}
+        max-record-bytes: ${QUARANTINE_MAX_RECORD_BYTES}
+        producer-max-request-bytes: ${QUARANTINE_PRODUCER_MAX_REQUEST_BYTES}
+        broker-max-message-bytes: ${QUARANTINE_BROKER_MAX_MESSAGE_BYTES}
+        consumer-max-fetch-bytes: ${QUARANTINE_CONSUMER_MAX_FETCH_BYTES}
+        request-timeout: ${QUARANTINE_REQUEST_TIMEOUT}
+        delivery-timeout: ${QUARANTINE_DELIVERY_TIMEOUT}
+        max-block: ${QUARANTINE_MAX_BLOCK}
+        retry-attempts: ${QUARANTINE_RETRY_ATTEMPTS}
+        send-timeout: ${QUARANTINE_SEND_TIMEOUT}
+        retry-initial-backoff: ${QUARANTINE_RETRY_INITIAL_BACKOFF}
+        retry-max-backoff: ${QUARANTINE_RETRY_MAX_BACKOFF}

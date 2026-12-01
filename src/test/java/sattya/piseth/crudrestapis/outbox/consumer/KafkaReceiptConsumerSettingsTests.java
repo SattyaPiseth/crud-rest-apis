@@ -32,6 +32,19 @@ class KafkaReceiptConsumerSettingsTests {
     }
 
     @Test
+    void settingsDiagnosticRedactsSecurityProperties() {
+        var secured = environment()
+                .withProperty("app.outbox.consumer.kafka.security.protocol", "SASL_SSL")
+                .withProperty("app.outbox.consumer.kafka.security-properties.sasl.mechanism", "SCRAM-SHA-512")
+                .withProperty("app.outbox.consumer.kafka.security-properties.sasl.jaas.config", "jaas-sentinel")
+                .withProperty("app.outbox.consumer.kafka.security-properties.ssl.truststore.password", "tls-sentinel");
+
+        assertThat(KafkaReceiptConsumerSettings.from(secured).toString())
+                .contains("groupId=notification-created-receipt-v1", "securityProperties=<redacted>")
+                .doesNotContain("jaas-sentinel", "tls-sentinel");
+    }
+
+    @Test
     void rejectsEmptyServersUnsupportedProtocolsAndInvalidSecurityProperties() {
         assertInvalid("app.outbox.consumer.kafka.bootstrap-servers", "localhost:9092,");
         assertInvalid("app.outbox.consumer.kafka.security.protocol", "BROKER_AUTH");

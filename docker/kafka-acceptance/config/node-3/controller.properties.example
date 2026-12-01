@@ -1,0 +1,24 @@
+# Non-runnable template. Render a protected server.properties outside Git.
+# Replace every <...> value through the approved configuration process.
+process.roles=controller
+node.id=6
+controller.quorum.voters=4@<KAFKA_VM_1_PRIVATE_DNS>:<APPROVED_CONTROLLER_TLS_PORT>,5@<KAFKA_VM_2_PRIVATE_DNS>:<APPROVED_CONTROLLER_TLS_PORT>,6@<KAFKA_VM_3_PRIVATE_DNS>:<APPROVED_CONTROLLER_TLS_PORT>
+controller.listener.names=CONTROLLER
+listeners=CONTROLLER://<KAFKA_VM_3_PRIVATE_BIND_IP>:<APPROVED_CONTROLLER_TLS_PORT>
+listener.security.protocol.map=CONTROLLER:SSL
+listener.name.controller.ssl.client.auth=required
+log.dirs=/var/lib/kafka/data
+
+authorizer.class.name=org.apache.kafka.metadata.authorizer.StandardAuthorizer
+allow.everyone.if.no.acl.found=false
+super.users=User:<BROKER_VM_1_CERT_PRINCIPAL>;User:<BROKER_VM_2_CERT_PRINCIPAL>;User:<BROKER_VM_3_CERT_PRINCIPAL>;User:<CONTROLLER_VM_1_CERT_PRINCIPAL>;User:<CONTROLLER_VM_2_CERT_PRINCIPAL>;User:<CONTROLLER_VM_3_CERT_PRINCIPAL>;User:<SHORT_LIVED_ADMIN_CERT_PRINCIPAL>
+
+ssl.keystore.type=PKCS12
+ssl.keystore.location=/etc/kafka/secrets/kafka-node.p12
+ssl.keystore.password=<INJECT_FROM_APPROVED_SECRET_MANAGER>
+ssl.key.password=<INJECT_FROM_APPROVED_SECRET_MANAGER>
+ssl.truststore.type=PKCS12
+ssl.truststore.location=/etc/kafka/secrets/kafka-truststore.p12
+ssl.truststore.password=<INJECT_FROM_APPROVED_SECRET_MANAGER>
+ssl.endpoint.identification.algorithm=https
+ssl.enabled.protocols=TLSv1.2,TLSv1.3
