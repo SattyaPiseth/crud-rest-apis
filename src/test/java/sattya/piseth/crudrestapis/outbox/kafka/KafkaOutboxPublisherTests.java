@@ -6,6 +6,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.InvalidTopicException;
 import org.apache.kafka.common.errors.NotEnoughReplicasException;
 import org.apache.kafka.common.errors.RecordTooLargeException;
@@ -77,7 +78,7 @@ class KafkaOutboxPublisherTests {
         future.complete(mockSendResult());
 
         assertThat(outcome).isEqualTo(PublicationOutcome.UNKNOWN);
-        assertThat(future).isCompletedWithValueMatching(result -> result.getRecordMetadata() != null);
+        assertThat(future).isCompletedWithValueMatching(result -> result.getRecordMetadata().hasOffset());
     }
 
     @Test
@@ -143,6 +144,18 @@ class KafkaOutboxPublisherTests {
         Throwable deepCause = new IllegalStateException("leaf");
         for (int depth = 0; depth < 9; depth++) deepCause = new IllegalStateException("wrapper", deepCause);
         assertThat(publishAfterFutureFailure(deepCause)).isEqualTo(PublicationOutcome.UNKNOWN);
+    }
+
+    @Test
+    void missingBrokerOffsetIsUnknownEvenWhenSendCompletesNormally() throws Exception {
+        var template = mockTemplate();
+        var producerRecord = new ProducerRecord<>("notification-events-v1", "key", "value");
+        var metadata = new RecordMetadata(new TopicPartition(producerRecord.topic(), 0), -1, 0, 0L, 0, 0);
+        when(template.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>any()))
+                .thenReturn(CompletableFuture.completedFuture(new SendResult<>(producerRecord, metadata)));
+
+        assertThat(publisher(template, 262_144).publish(event(), Duration.ofSeconds(1)))
+                .isEqualTo(PublicationOutcome.UNKNOWN);
     }
 
     @Test
@@ -218,11 +231,10 @@ class KafkaOutboxPublisherTests {
         assertThat(publisher.publish(event(), Duration.ofSeconds(1))).isEqualTo(PublicationOutcome.ACKNOWLEDGED);
         assertThat(publisher.publish(event(), Duration.ofSeconds(1))).isEqualTo(PublicationOutcome.ACKNOWLEDGED);
 
-        assertThat(records).hasSize(2);
-        assertThat(records).allSatisfy(record -> {
-            assertThat(record.topic()).isEqualTo("notification-events-v1");
-            assertThat(record.key()).isEqualTo(AGGREGATE_ID.toString());
-            assertThat(new ObjectMapper().readTree(record.value()).get("eventId").asString())
+        assertThat(records).hasSize(2).allSatisfy(sourceRecord -> {
+            assertThat(sourceRecord.topic()).isEqualTo("notification-events-v1");
+            assertThat(sourceRecord.key()).isEqualTo(AGGREGATE_ID.toString());
+            assertThat(new ObjectMapper().readTree(sourceRecord.value()).get("eventId").asString())
                     .isEqualTo(EVENT_ID.toString());
         });
     }
@@ -263,7 +275,8 @@ class KafkaOutboxPublisherTests {
     @SuppressWarnings("unchecked")
     private static SendResult<String, String> mockSendResult() {
         var result = (SendResult<String, String>) mock(SendResult.class);
-        when(result.getRecordMetadata()).thenReturn(mock(RecordMetadata.class));
+        when(result.getRecordMetadata()).thenReturn(new RecordMetadata(
+                new TopicPartition("notification-events-v1", 0), 0, 0, 0L, 0, 0));
         return result;
     }
 

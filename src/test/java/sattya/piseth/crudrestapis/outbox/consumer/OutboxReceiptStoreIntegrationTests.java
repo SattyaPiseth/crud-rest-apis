@@ -117,8 +117,8 @@ class OutboxReceiptStoreIntegrationTests {
     void createsOneTenantScopedReceiptAndMatchingRedeliveryIsNoOp() {
         var event = event(tenantA, aggregateId(), 1);
 
-        assertThat(store.record(event)).isEqualTo(OutboxReceiptStore.ReceiptResult.CREATED);
-        assertThat(store.record(event)).isEqualTo(OutboxReceiptStore.ReceiptResult.DUPLICATE);
+        assertThat(store.recordReceipt(event)).isEqualTo(OutboxReceiptStore.ReceiptResult.CREATED);
+        assertThat(store.recordReceipt(event)).isEqualTo(OutboxReceiptStore.ReceiptResult.DUPLICATE);
         assertThat(admin.queryForObject("SELECT count(*) FROM app.processed_event", Long.class)).isEqualTo(1);
         assertThat(admin.queryForObject("SELECT request_hash FROM app.processed_event", String.class))
                 .isEqualTo(OutboxReceiptFingerprint.of(event));
@@ -128,9 +128,9 @@ class OutboxReceiptStoreIntegrationTests {
 
     @Test
     void conflictingContentForSameReceiptIdentityIsRejected() {
-        store.record(event(tenantA, aggregateId(), 1));
+        store.recordReceipt(event(tenantA, aggregateId(), 1));
 
-        assertThatThrownBy(() -> store.record(event(tenantA, aggregateId(), 2)))
+        assertThatThrownBy(() -> store.recordReceipt(event(tenantA, aggregateId(), 2)))
                 .isInstanceOf(OutboxReceiptConflictException.class);
         assertThat(admin.queryForObject("SELECT count(*) FROM app.processed_event", Long.class)).isEqualTo(1);
     }
@@ -173,21 +173,21 @@ class OutboxReceiptStoreIntegrationTests {
     void tenantOutsideTrustedAllowlistNeverReachesTheDatabase() {
         var unauthorized = event(UUID.randomUUID(), UUID.randomUUID(), 1);
 
-        assertThatThrownBy(() -> store.record(unauthorized))
+        assertThatThrownBy(() -> store.recordReceipt(unauthorized))
                 .isInstanceOf(UnauthorizedOutboxTenantException.class);
         assertThat(admin.queryForObject("SELECT count(*) FROM app.processed_event", Long.class)).isZero();
     }
 
     @Test
     void transactionLocalTenantContextDoesNotLeakWhenThePoolConnectionIsReused() {
-        store.record(event(tenantA, aggregateId(), 1));
+        store.recordReceipt(event(tenantA, aggregateId(), 1));
         var context = new JdbcTemplate(consumerPool).queryForObject(
                 "SELECT current_setting('app.tenant_id', true)", String.class);
 
         assertThat(context).isNullOrEmpty();
         assertThat(new JdbcTemplate(consumerPool).queryForObject(
                 "SELECT count(*) FROM app.processed_event", Long.class)).isZero();
-        assertThat(store.record(event(tenantB, aggregateB, 1)))
+        assertThat(store.recordReceipt(event(tenantB, aggregateB, 1)))
                 .isEqualTo(OutboxReceiptStore.ReceiptResult.CREATED);
     }
 
@@ -316,7 +316,7 @@ class OutboxReceiptStoreIntegrationTests {
                 ready.countDown();
                 if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Concurrency test did not start");
                 try {
-                    return new OutboxReceiptStore(concurrentPool, settings(List.of(tenantA, tenantB))).record(event).name();
+                    return new OutboxReceiptStore(concurrentPool, settings(List.of(tenantA, tenantB))).recordReceipt(event).name();
                 } catch (OutboxReceiptConflictException conflict) {
                     return "CONFLICT";
                 }

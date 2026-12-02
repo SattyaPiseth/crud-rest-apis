@@ -7,6 +7,9 @@ import org.springframework.core.env.Environment;
 
 @Configuration(proxyBeanMethods = false)
 class OutboxConsumerEnablementConfiguration {
+    private OutboxConsumerEnablementConfiguration() {
+    }
+
     private static final String FALSE_VALUE = "false";
 
     @Bean

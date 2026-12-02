@@ -28,38 +28,38 @@ public class KafkaOutboxReceiptListener {
     @KafkaListener(id = "outboxReceiptListener", topics = "${app.outbox.consumer.source-topic}",
             groupId = "${app.outbox.consumer.group-id}",
             containerFactory = "outboxReceiptKafkaListenerContainerFactory")
-    public void receive(ConsumerRecord<byte[], byte[]> record, Acknowledgment acknowledgment) {
+    public void receive(ConsumerRecord<byte[], byte[]> sourceRecord, Acknowledgment acknowledgment) {
         try {
-            if (!settings.sourceTopic().equals(record.topic()))
+            if (!settings.sourceTopic().equals(sourceRecord.topic()))
                 throw new InvalidOutboxEnvelopeException("UNTRUSTED_SOURCE");
-            if (record.value() == null || !KafkaRecordSize.withinLimit(record.key(), record.value(), settings.maxRecordBytes()))
+            if (sourceRecord.value() == null || !KafkaRecordSize.withinLimit(sourceRecord.key(), sourceRecord.value(), settings.maxRecordBytes()))
                 throw new InvalidOutboxEnvelopeException("INVALID_ENVELOPE");
-            var value = decode(record.value(), "INVALID_ENVELOPE");
+            var value = decode(sourceRecord.value(), "INVALID_ENVELOPE");
             var envelope = OutboxEventEnvelope.parse(value, objectMapper);
-            var key = record.key() == null ? null : decode(record.key(), "INVALID_ENVELOPE");
+            var key = sourceRecord.key() == null ? null : decode(sourceRecord.key(), "INVALID_ENVELOPE");
             if (!envelope.aggregateId().toString().equals(key))
                 throw new InvalidOutboxEnvelopeException("INVALID_ENVELOPE");
-            var result = OutboxReceiptDatabaseRetry.record(receiptStore, envelope, settings, metrics);
+            var result = OutboxReceiptDatabaseRetry.recordReceipt(receiptStore, envelope, settings, metrics);
             metrics.receipt(result);
         } catch (InvalidOutboxEnvelopeException invalid) {
-            quarantineAndAcknowledge(record, acknowledgment, invalid.failureCode());
+            quarantineAndAcknowledge(sourceRecord, acknowledgment, invalid.failureCode());
             return;
-        } catch (UnauthorizedOutboxTenantException unauthorized) {
-            quarantineAndAcknowledge(record, acknowledgment, "UNAUTHORIZED_TENANT");
+        } catch (UnauthorizedOutboxTenantException _) {
+            quarantineAndAcknowledge(sourceRecord, acknowledgment, "UNAUTHORIZED_TENANT");
             return;
-        } catch (OutboxReceiptConflictException conflict) {
-            quarantineAndAcknowledge(record, acknowledgment, "EVENT_ID_CONFLICT");
+        } catch (OutboxReceiptConflictException _) {
+            quarantineAndAcknowledge(sourceRecord, acknowledgment, "EVENT_ID_CONFLICT");
             return;
-        } catch (DataIntegrityViolationException integrity) {
-            quarantineAndAcknowledge(record, acknowledgment, "RECEIPT_CONSTRAINT");
+        } catch (DataIntegrityViolationException _) {
+            quarantineAndAcknowledge(sourceRecord, acknowledgment, "RECEIPT_CONSTRAINT");
             return;
         }
         acknowledge(acknowledgment);
     }
 
-    private void quarantineAndAcknowledge(ConsumerRecord<byte[], byte[]> record, Acknowledgment acknowledgment,
+    private void quarantineAndAcknowledge(ConsumerRecord<byte[], byte[]> sourceRecord, Acknowledgment acknowledgment,
                                           String failureCode) {
-        quarantinePublisher.publish(record, failureCode);
+        quarantinePublisher.publish(sourceRecord, failureCode);
         metrics.quarantined(failureCode);
         acknowledge(acknowledgment);
     }
@@ -79,7 +79,7 @@ public class KafkaOutboxReceiptListener {
         try {
             return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(value)).toString();
-        } catch (CharacterCodingException failure) {
+        } catch (CharacterCodingException _) {
             throw new InvalidOutboxEnvelopeException(failureCode);
         }
     }

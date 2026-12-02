@@ -79,15 +79,15 @@ public final class KafkaOutboxQuarantinePublisher {
             var remaining = deadline - System.nanoTime();
             if (remaining <= 0) throw new TimeoutException();
             var result = sent.get(remaining, TimeUnit.NANOSECONDS);
-            if (result != null) {
+            if (result != null && result.getRecordMetadata().hasOffset()) {
                 metrics.quarantineAccepted();
                 return true;
             }
-        } catch (InterruptedException interrupted) {
+        } catch (InterruptedException _) {
             sent.cancel(true);
             Thread.currentThread().interrupt();
             throw new QuarantinePublicationException();
-        } catch (ExecutionException | TimeoutException | RuntimeException failure) {
+        } catch (ExecutionException | TimeoutException | RuntimeException _) {
             if (sent != null) sent.cancel(true);
         }
         return false;
