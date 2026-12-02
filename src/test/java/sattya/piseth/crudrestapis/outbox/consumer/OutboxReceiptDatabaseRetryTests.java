@@ -38,13 +38,15 @@ class OutboxReceiptDatabaseRetryTests {
         when(store.recordReceipt(envelope)).thenThrow(new DataAccessResourceFailureException(
                 "connection interrupted", new SQLException("connection reset", "08006")));
 
-        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(store, envelope, settings(2), metrics))
+        var retrySettings = settings(2);
+        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(store, envelope, retrySettings, metrics))
                 .isInstanceOf(ReceiptDatabaseUnavailableException.class);
         verify(store, times(2)).recordReceipt(envelope);
 
         var integrityStore = mock(OutboxReceiptStore.class);
         when(integrityStore.recordReceipt(envelope)).thenThrow(new DataIntegrityViolationException("constraint"));
-        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(integrityStore, envelope, settings(3), metrics))
+        var retrySettings2 = settings(3);
+        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(integrityStore, envelope, retrySettings2, metrics))
                 .isInstanceOf(DataIntegrityViolationException.class);
         verify(integrityStore, times(1)).recordReceipt(envelope);
     }
@@ -81,30 +83,34 @@ class OutboxReceiptDatabaseRetryTests {
         var databaseFailure = new DataAccessResourceFailureException("constraint",
                 new SQLException("invalid data", "22000"));
         when(nonTransient.recordReceipt(envelope)).thenThrow(databaseFailure);
-        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(nonTransient, envelope,
-                settings(3, "1ms", "2ms"), new OutboxConsumerMetrics(new SimpleMeterRegistry())))
+        var retrySettings = settings(3, "1ms", "2ms");
+        var metrics = new OutboxConsumerMetrics(new SimpleMeterRegistry());
+        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(nonTransient, envelope, retrySettings, metrics))
                 .isSameAs(databaseFailure);
         verify(nonTransient, times(1)).recordReceipt(envelope);
 
         var missingSqlState = mock(OutboxReceiptStore.class);
         when(missingSqlState.recordReceipt(envelope)).thenThrow(new DataAccessResourceFailureException(
                 "connection failure", new SQLException("unknown state")));
-        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(missingSqlState, envelope,
-                settings(3, "1ms", "2ms"), new OutboxConsumerMetrics(new SimpleMeterRegistry())))
+        var retrySettings2 = settings(3, "1ms", "2ms");
+        var metrics2 = new OutboxConsumerMetrics(new SimpleMeterRegistry());
+        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(missingSqlState, envelope, retrySettings2, metrics2))
                 .isInstanceOf(DataAccessResourceFailureException.class);
 
         var noCause = mock(OutboxReceiptStore.class);
         when(noCause.recordReceipt(envelope)).thenThrow(new DataAccessResourceFailureException("no nested cause"));
-        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(noCause, envelope,
-                settings(3, "1ms", "2ms"), new OutboxConsumerMetrics(new SimpleMeterRegistry())))
+        var retrySettings3 = settings(3, "1ms", "2ms");
+        var metrics3 = new OutboxConsumerMetrics(new SimpleMeterRegistry());
+        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(noCause, envelope, retrySettings3, metrics3))
                 .isInstanceOf(DataAccessResourceFailureException.class);
 
         Throwable deepCause = new SQLException("unknown after bounded traversal", "22000");
         for (int depth = 0; depth < 10; depth++) deepCause = new IllegalStateException("nested", deepCause);
         var deeplyNested = mock(OutboxReceiptStore.class);
         when(deeplyNested.recordReceipt(envelope)).thenThrow(new DataAccessResourceFailureException("wrapped", deepCause));
-        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(deeplyNested, envelope,
-                settings(3, "1ms", "2ms"), new OutboxConsumerMetrics(new SimpleMeterRegistry())))
+        var retrySettings4 = settings(3, "1ms", "2ms");
+        var metrics4 = new OutboxConsumerMetrics(new SimpleMeterRegistry());
+        assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(deeplyNested, envelope, retrySettings4, metrics4))
                 .isInstanceOf(DataAccessResourceFailureException.class);
 
         var interrupted = mock(OutboxReceiptStore.class);
@@ -112,8 +118,9 @@ class OutboxReceiptDatabaseRetryTests {
                 "connection interrupted", new SQLException("connection reset", "08006")));
         Thread.currentThread().interrupt();
         try {
-            assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(interrupted, envelope,
-                    settings(2, "1s", "2s"), new OutboxConsumerMetrics(new SimpleMeterRegistry())))
+            var retrySettings5 = settings(2, "1s", "2s");
+            var metrics5 = new OutboxConsumerMetrics(new SimpleMeterRegistry());
+            assertThatThrownBy(() -> OutboxReceiptDatabaseRetry.recordReceipt(interrupted, envelope, retrySettings5, metrics5))
                     .isInstanceOf(ReceiptDatabaseUnavailableException.class);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {

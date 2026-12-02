@@ -30,6 +30,20 @@ class KafkaOutboxQuarantinePublisherTests {
     private static final String FAILURE_CODE = "INVALID_ENVELOPE";
 
     @Test
+    void unavailableIdentityDigestPreventsPublication() {
+        var template = mockTemplate();
+        var publisher = publisher(template, 1, 524_288);
+        var source = sourceRecord();
+        try (var digests = org.mockito.Mockito.mockStatic(java.security.MessageDigest.class)) {
+            digests.when(() -> java.security.MessageDigest.getInstance("SHA-256"))
+                    .thenThrow(new java.security.NoSuchAlgorithmException("unavailable"));
+            assertThatThrownBy(() -> publisher.publish(source, FAILURE_CODE))
+                    .isInstanceOf(IllegalStateException.class).hasMessage("SHA-256 is unavailable");
+            org.mockito.Mockito.verifyNoInteractions(template);
+        }
+    }
+
+    @Test
     void confirmedQuarantinePreservesRawBytesAndStableSourceIdentity() throws Exception {
         var template = mockTemplate();
         var sentRecords = new ArrayList<ProducerRecord<String, byte[]>>();
@@ -69,7 +83,9 @@ class KafkaOutboxQuarantinePublisherTests {
             return failure;
         });
 
-        assertThatThrownBy(() -> publisher(template, 2, 524_288).publish(sourceRecord(), FAILURE_CODE))
+        var publisherUnderTest = publisher(template, 2, 524_288);
+        var source = sourceRecord();
+        assertThatThrownBy(() -> publisherUnderTest.publish(source, FAILURE_CODE))
                 .isInstanceOf(QuarantinePublicationException.class);
 
         assertThat(sentRecords).hasSize(2);
@@ -100,7 +116,9 @@ class KafkaOutboxQuarantinePublisherTests {
     void oversizedQuarantineRecordDoesNotAttemptPublication() {
         var template = mockTemplate();
 
-        assertThatThrownBy(() -> publisher(template, 1, 1).publish(sourceRecord(), FAILURE_CODE))
+        var publisherUnderTest = publisher(template, 1, 1);
+        var source = sourceRecord();
+        assertThatThrownBy(() -> publisherUnderTest.publish(source, FAILURE_CODE))
                 .isInstanceOf(QuarantinePublicationException.class);
         org.mockito.Mockito.verifyNoInteractions(template);
     }
@@ -109,7 +127,9 @@ class KafkaOutboxQuarantinePublisherTests {
     void rejectsUnsupportedFailureCodesBeforePublishing() {
         var template = mockTemplate();
 
-        assertThatThrownBy(() -> publisher(template, 1, 524_288).publish(sourceRecord(), "UNKNOWN_FAILURE"))
+        var publisherUnderTest = publisher(template, 1, 524_288);
+        var source = sourceRecord();
+        assertThatThrownBy(() -> publisherUnderTest.publish(source, "UNKNOWN_FAILURE"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Invalid quarantine failure code");
         org.mockito.Mockito.verifyNoInteractions(template);
@@ -139,8 +159,9 @@ class KafkaOutboxQuarantinePublisherTests {
         when(objectMapper.writeValueAsString(org.mockito.ArgumentMatchers.any()))
                 .thenThrow(new IllegalArgumentException("serialization failed"));
 
-        assertThatThrownBy(() -> publisher(template, 1, 524_288, objectMapper)
-                .publish(sourceRecord(), FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
+        var publisherUnderTest = publisher(template, 1, 524_288, objectMapper);
+        var source = sourceRecord();
+        assertThatThrownBy(() -> publisherUnderTest.publish(source, FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
         org.mockito.Mockito.verifyNoInteractions(template);
     }
 
@@ -153,23 +174,25 @@ class KafkaOutboxQuarantinePublisherTests {
             return new CompletableFuture<SendResult<String, byte[]>>();
         });
 
-        assertThatThrownBy(() -> publisher(template, 2, 524_288, new ObjectMapper(), "10ms")
-                .publish(sourceRecord(), FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
+        var publisherUnderTest = publisher(template, 2, 524_288, new ObjectMapper(), "10ms");
+        var source = sourceRecord();
+        assertThatThrownBy(() -> publisherUnderTest.publish(source, FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
 
         assertThat(sentRecords).hasSize(2);
         assertThat(sentRecords.get(0).key()).isEqualTo(sentRecords.get(1).key());
     }
 
     @Test
-    void rejectsSendThatBlocksPastTheDeadlineBeforeWaitingForItsFuture() throws Exception {
+    void rejectsSendThatBlocksPastTheDeadlineBeforeWaitingForItsFuture() {
         var template = mockTemplate();
         when(template.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any())).thenAnswer(invocation -> {
             assertThat(new CountDownLatch(1).await(100, TimeUnit.MILLISECONDS)).isFalse();
             return completedSend();
         });
 
-        assertThatThrownBy(() -> publisher(template, 1, 524_288, new ObjectMapper(), "10ms")
-                .publish(sourceRecord(), FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
+        var publisherUnderTest = publisher(template, 1, 524_288, new ObjectMapper(), "10ms");
+        var source = sourceRecord();
+        assertThatThrownBy(() -> publisherUnderTest.publish(source, FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
 
         verify(template).send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any());
     }
@@ -181,14 +204,16 @@ class KafkaOutboxQuarantinePublisherTests {
         emptyResult.complete(null);
         when(emptyResultTemplate.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any()))
                 .thenReturn(emptyResult);
-        assertThatThrownBy(() -> publisher(emptyResultTemplate, 1, 524_288)
-                .publish(sourceRecord(), FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
+        var publisherUnderTest = publisher(emptyResultTemplate, 1, 524_288);
+        var source = sourceRecord();
+        assertThatThrownBy(() -> publisherUnderTest.publish(source, FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
 
         var nullFutureTemplate = mockTemplate();
         when(nullFutureTemplate.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any()))
                 .thenReturn(null);
-        assertThatThrownBy(() -> publisher(nullFutureTemplate, 1, 524_288)
-                .publish(sourceRecord(), FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
+        var publisherUnderTest2 = publisher(nullFutureTemplate, 1, 524_288);
+        var source2 = sourceRecord();
+        assertThatThrownBy(() -> publisherUnderTest2.publish(source2, FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
     }
 
     @Test
@@ -198,8 +223,9 @@ class KafkaOutboxQuarantinePublisherTests {
         when(template.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any()))
                 .thenReturn(completedSend(-1));
 
-        assertThatThrownBy(() -> publisher(template, 2, 524_288, new ObjectMapper(), "5s", metrics)
-                .publish(sourceRecord(), FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
+        var publisherUnderTest = publisher(template, 2, 524_288, new ObjectMapper(), "5s", metrics);
+        var source = sourceRecord();
+        assertThatThrownBy(() -> publisherUnderTest.publish(source, FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
 
         verify(template, times(2)).send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any());
         verify(metrics, times(2)).quarantineAttempt();
@@ -224,7 +250,7 @@ class KafkaOutboxQuarantinePublisherTests {
     }
 
     @Test
-    void interruptedSendAndRetryWaitRestoreTheInterruptFlag() throws Exception {
+    void interruptedSendAndRetryWaitRestoreTheInterruptFlag() {
         var interruptedSend = new CompletableFuture<SendResult<String, byte[]>>() {
             @Override
             public SendResult<String, byte[]> get(long timeout, TimeUnit unit) throws InterruptedException {
@@ -235,8 +261,9 @@ class KafkaOutboxQuarantinePublisherTests {
         when(sendTemplate.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any()))
                 .thenReturn(interruptedSend);
         try {
-            assertThatThrownBy(() -> publisher(sendTemplate, 1, 524_288)
-                    .publish(sourceRecord(), FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
+            var publisherUnderTest = publisher(sendTemplate, 1, 524_288);
+            var source = sourceRecord();
+            assertThatThrownBy(() -> publisherUnderTest.publish(source, FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
             assertThat(interruptedSend.isCancelled()).isTrue();
         } finally {
@@ -255,8 +282,9 @@ class KafkaOutboxQuarantinePublisherTests {
         when(waitTemplate.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, byte[]>>any()))
                 .thenReturn(interruptedWait);
         try {
-            assertThatThrownBy(() -> publisher(waitTemplate, 2, 524_288)
-                    .publish(sourceRecord(), FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
+            var publisherUnderTest2 = publisher(waitTemplate, 2, 524_288);
+            var source2 = sourceRecord();
+            assertThatThrownBy(() -> publisherUnderTest2.publish(source2, FAILURE_CODE)).isInstanceOf(QuarantinePublicationException.class);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
             Thread.interrupted();
@@ -321,8 +349,8 @@ class KafkaOutboxQuarantinePublisherTests {
     }
 
     private static CompletableFuture<SendResult<String, byte[]>> completedSend(long offset) {
-        var record = new ProducerRecord<String, byte[]>("notification-events-quarantine", "key", new byte[0]);
-        var metadata = new RecordMetadata(new TopicPartition(record.topic(), 0), offset, 0, 0L, 3, 0);
-        return CompletableFuture.completedFuture(new SendResult<>(record, metadata));
+        var sourceRecord = new ProducerRecord<String, byte[]>("notification-events-quarantine", "key", new byte[0]);
+        var metadata = new RecordMetadata(new TopicPartition(sourceRecord.topic(), 0), offset, 0, 0L, 3, 0);
+        return CompletableFuture.completedFuture(new SendResult<>(sourceRecord, metadata));
     }
 }

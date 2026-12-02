@@ -130,7 +130,8 @@ class OutboxReceiptStoreIntegrationTests {
     void conflictingContentForSameReceiptIdentityIsRejected() {
         store.recordReceipt(event(tenantA, aggregateId(), 1));
 
-        assertThatThrownBy(() -> store.recordReceipt(event(tenantA, aggregateId(), 2)))
+        var conflictingEvent = event(tenantA, aggregateId(), 2);
+        assertThatThrownBy(() -> store.recordReceipt(conflictingEvent))
                 .isInstanceOf(OutboxReceiptConflictException.class);
         assertThat(admin.queryForObject("SELECT count(*) FROM app.processed_event", Long.class)).isEqualTo(1);
     }
@@ -194,16 +195,16 @@ class OutboxReceiptStoreIntegrationTests {
     @Test
     void replayAfterReceiptCommitAndFailedOffsetAckIsAnIdempotentDuplicate() {
         var event = event(tenantA, aggregateId(), 1);
-        var record = sourceRecord(event);
+        var sourceRecord = sourceRecord(event);
         var listener = listener();
         var failedAck = mock(Acknowledgment.class);
         doThrow(new IllegalStateException("simulated offset-commit failure")).when(failedAck).acknowledge();
 
-        assertThatThrownBy(() -> listener.receive(record, failedAck)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> listener.receive(sourceRecord, failedAck)).isInstanceOf(IllegalStateException.class);
         assertThat(admin.queryForObject("SELECT count(*) FROM app.processed_event", Long.class)).isEqualTo(1);
 
         var replayAck = mock(Acknowledgment.class);
-        listener.receive(record, replayAck);
+        listener.receive(sourceRecord, replayAck);
         verify(replayAck).acknowledge();
         assertThat(admin.queryForObject("SELECT count(*) FROM app.processed_event", Long.class)).isEqualTo(1);
     }
@@ -212,7 +213,8 @@ class OutboxReceiptStoreIntegrationTests {
     void startupRoleVerificationRejectsReceiptMutationGrants() {
         admin.execute("GRANT UPDATE ON app.processed_event TO crud_event_consumer");
         try {
-            assertThatThrownBy(() -> OutboxReceiptDatabaseConfiguration.verifyRole(new JdbcTemplate(consumerPool)))
+            var consumerJdbc = new JdbcTemplate(consumerPool);
+            assertThatThrownBy(() -> OutboxReceiptDatabaseConfiguration.verifyRole(consumerJdbc))
                     .isInstanceOf(IllegalStateException.class).hasMessage("Receipt database role is not restricted");
         } finally {
             admin.execute("REVOKE UPDATE ON app.processed_event FROM crud_event_consumer");
@@ -224,8 +226,9 @@ class OutboxReceiptStoreIntegrationTests {
     void receiptDatabaseInitializationRejectsUnrelatedAccessAndClosesItsPool() {
         admin.execute("GRANT SELECT ON app.notification TO crud_event_consumer");
         try {
-            assertThatThrownBy(() -> new OutboxReceiptDatabaseConfiguration()
-                            .outboxReceiptStore(settings(List.of(tenantA))))
+            var configuration = new OutboxReceiptDatabaseConfiguration();
+            var receiptSettings = settings(List.of(tenantA));
+            assertThatThrownBy(() -> configuration.outboxReceiptStore(receiptSettings))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessage("Receipt database initialization failed; verify V2, restricted role, and connectivity");
         } finally {
@@ -317,7 +320,7 @@ class OutboxReceiptStoreIntegrationTests {
                 if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Concurrency test did not start");
                 try {
                     return new OutboxReceiptStore(concurrentPool, settings(List.of(tenantA, tenantB))).recordReceipt(event).name();
-                } catch (OutboxReceiptConflictException conflict) {
+                } catch (OutboxReceiptConflictException _) {
                     return "CONFLICT";
                 }
             })).toList();

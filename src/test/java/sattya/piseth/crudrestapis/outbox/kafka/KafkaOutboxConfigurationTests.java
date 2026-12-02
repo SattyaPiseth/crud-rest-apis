@@ -54,13 +54,13 @@ class KafkaOutboxConfigurationTests {
                     var producerFactory = (DefaultKafkaProducerFactory<?, ?>)
                             application.getBean("outboxKafkaProducerFactory");
                     var producerProperties = producerFactory.getConfigurationProperties();
-                    assertThat(producerProperties.get(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG)).isEqualTo(2_100);
-                    assertThat(producerProperties.get(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG)).isEqualTo(4_200);
-                    assertThat(producerProperties.get(ProducerConfig.MAX_BLOCK_MS_CONFIG)).isEqualTo(1_100);
-                    assertThat(producerProperties.get(ProducerConfig.MAX_REQUEST_SIZE_CONFIG)).isEqualTo(524_288);
-                    assertThat(producerProperties.get("security.protocol")).isEqualTo("SASL_SSL");
-                    assertThat(producerProperties.get("sasl.mechanism")).isEqualTo("PLAIN");
-                    assertThat(producerProperties.get("sasl.jaas.config")).isEqualTo("test-login");
+                    assertThat(producerProperties).containsEntry(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 2_100);
+                    assertThat(producerProperties).containsEntry(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 4_200);
+                    assertThat(producerProperties).containsEntry(ProducerConfig.MAX_BLOCK_MS_CONFIG, 1_100);
+                    assertThat(producerProperties).containsEntry(ProducerConfig.MAX_REQUEST_SIZE_CONFIG, 524_288);
+                    assertThat(producerProperties).containsEntry("security.protocol", "SASL_SSL");
+                    assertThat(producerProperties).containsEntry("sasl.mechanism", "PLAIN");
+                    assertThat(producerProperties).containsEntry("sasl.jaas.config", "test-login");
                 });
     }
 
