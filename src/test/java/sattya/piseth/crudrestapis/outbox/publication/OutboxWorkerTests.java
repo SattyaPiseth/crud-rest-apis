@@ -199,6 +199,18 @@ class OutboxWorkerTests {
         }
     }
 
+    @Test void finalizationFailureRemainsRecoverableAndIsObservable() {
+        when(store.claim(tenant, 1)).thenReturn(List.of(claim));
+        when(store.finish(any(), any(), any())).thenThrow(new DataAccessResourceFailureException("unavailable"));
+        var config = settings(Duration.ofMinutes(1), Duration.ofSeconds(1), Duration.ofSeconds(5), 1);
+        try (var worker = worker(config, (event, timeout) -> PublicationOutcome.ACKNOWLEDGED, () -> {})) {
+            worker.start();
+            await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                    assertThat(metrics.get("outbox.errors").tag("operation", "finalize").counter().count()).isEqualTo(1));
+            assertThat(metrics.find("outbox.finalizations").counter()).isNull();
+        }
+    }
+
     @Test void interruptedControllerDoesNotFinalizeAttempt() throws Exception {
         var config=settings(Duration.ofMinutes(1),Duration.ofSeconds(30),Duration.ofSeconds(5),1);
         when(store.claim(tenant,1)).thenReturn(List.of(claim));

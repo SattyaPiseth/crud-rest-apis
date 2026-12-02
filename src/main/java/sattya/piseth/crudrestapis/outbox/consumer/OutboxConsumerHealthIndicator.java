@@ -27,7 +27,7 @@ public class OutboxConsumerHealthIndicator implements HealthIndicator {
         try {
             receiptStore.healthCheck();
             return Health.up().withDetail(COMPONENT_DETAIL, "outbox-receipt-consumer").build();
-        } catch (DataAccessException failure) {
+        } catch (DataAccessException _) {
             return Health.down().withDetail(COMPONENT_DETAIL, "outbox-receipt-database").build();
         }
     }

@@ -31,7 +31,7 @@ class KafkaTopicMetadataVerifierTests {
         var source = admin(SOURCE_TOPIC, metadata(SOURCE_TOPIC, List.of(mock(TopicPartitionInfo.class))));
         var quarantine = admin(QUARANTINE_TOPIC,
                 metadata(QUARANTINE_TOPIC, List.of(mock(TopicPartitionInfo.class))));
-        try (var factory = adminFactory(source, quarantine)) {
+        try (var _ = adminFactory(source, quarantine)) {
             var verifier = new KafkaTopicMetadataVerifier(sourceSettings(), quarantineSettings());
             verifier.close();
         }
@@ -51,8 +51,10 @@ class KafkaTopicMetadataVerifierTests {
         var failure = new ConfigException("invalid setting for configuration sasl.jaas.config");
         var quarantine = admin(QUARANTINE_TOPIC, failedMetadata(new ExecutionException(
                 new IllegalStateException("admin failure", failure))));
-        try (var factory = adminFactory(source, quarantine)) {
-            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(sourceSettings(), quarantineSettings()))
+        try (var _ = adminFactory(source, quarantine)) {
+            var consumerSettings = sourceSettings();
+            var quarantineSettings = quarantineSettings();
+            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(consumerSettings, quarantineSettings))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("Required Kafka quarantine topic metadata is unavailable")
                     .hasMessageContaining("ConfigException: sasl.jaas.config");
@@ -67,8 +69,10 @@ class KafkaTopicMetadataVerifierTests {
         for (int depth = 0; depth < 10; depth++) cause = new IllegalStateException("nested", cause);
         var source = admin(SOURCE_TOPIC, failedMetadata(new ExecutionException(cause)));
         var quarantine = mock(AdminClient.class);
-        try (var factory = adminFactory(source, quarantine)) {
-            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(sourceSettings(), quarantineSettings()))
+        try (var _ = adminFactory(source, quarantine)) {
+            var consumerSettings = sourceSettings();
+            var quarantineSettings = quarantineSettings();
+            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(consumerSettings, quarantineSettings))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("Required Kafka source topic metadata is unavailable")
                     .hasMessageContaining("IllegalStateException");
@@ -77,8 +81,10 @@ class KafkaTopicMetadataVerifierTests {
         Throwable selfCause = new SelfReferentialException("self cause");
         var selfCauseSource = admin(SOURCE_TOPIC, failedMetadata(new ExecutionException(selfCause)));
         var selfCauseQuarantine = mock(AdminClient.class);
-        try (var factory = adminFactory(selfCauseSource, selfCauseQuarantine)) {
-            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(sourceSettings(), quarantineSettings()))
+        try (var _ = adminFactory(selfCauseSource, selfCauseQuarantine)) {
+            var consumerSettings2 = sourceSettings();
+            var quarantineSettings2 = quarantineSettings();
+            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(consumerSettings2, quarantineSettings2))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("Required Kafka source topic metadata is unavailable")
                     .hasMessageContaining("SelfReferentialException");
@@ -89,16 +95,20 @@ class KafkaTopicMetadataVerifierTests {
     void wrapsMetadataTimeoutAndRestoresInterruptStatus() {
         var timeoutSource = admin(SOURCE_TOPIC, failedMetadata(new TimeoutException("timeout")));
         var timeoutQuarantine = mock(AdminClient.class);
-        try (var factory = adminFactory(timeoutSource, timeoutQuarantine)) {
-            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(sourceSettings(), quarantineSettings()))
+        try (var _ = adminFactory(timeoutSource, timeoutQuarantine)) {
+            var consumerSettings = sourceSettings();
+            var quarantineSettings = quarantineSettings();
+            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(consumerSettings, quarantineSettings))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("TimeoutException");
         }
 
         var interruptedSource = admin(SOURCE_TOPIC, failedMetadata(new InterruptedException("interrupted")));
         var interruptedQuarantine = mock(AdminClient.class);
-        try (var factory = adminFactory(interruptedSource, interruptedQuarantine)) {
-            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(sourceSettings(), quarantineSettings()))
+        try (var _ = adminFactory(interruptedSource, interruptedQuarantine)) {
+            var consumerSettings2 = sourceSettings();
+            var quarantineSettings2 = quarantineSettings();
+            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(consumerSettings2, quarantineSettings2))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("InterruptedException");
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
@@ -116,7 +126,9 @@ class KafkaTopicMetadataVerifierTests {
             factory.when(() -> AdminClient.create(anyMap())).thenReturn(source)
                     .thenThrow(new IllegalArgumentException("invalid broker setting"));
 
-            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(sourceSettings(), quarantineSettings()))
+            var consumerSettings = sourceSettings();
+            var quarantineSettings = quarantineSettings();
+            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(consumerSettings, quarantineSettings))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("Required Kafka quarantine topic metadata is unavailable")
                     .hasMessageContaining("IllegalArgumentException");
@@ -128,7 +140,9 @@ class KafkaTopicMetadataVerifierTests {
     void closesNoAdminsWhenInitialCreationFails() {
         try (MockedStatic<AdminClient> factory = mockStatic(AdminClient.class)) {
             factory.when(() -> AdminClient.create(anyMap())).thenThrow(new ConfigException("invalid configuration"));
-            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(sourceSettings(), quarantineSettings()))
+            var consumerSettings = sourceSettings();
+            var quarantineSettings = quarantineSettings();
+            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(consumerSettings, quarantineSettings))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("Required Kafka source topic metadata is unavailable")
                     .hasMessageContaining("ConfigException");
@@ -139,8 +153,10 @@ class KafkaTopicMetadataVerifierTests {
                                            String purpose, String causeName) {
         var source = admin(SOURCE_TOPIC, metadata);
         var quarantine = mock(AdminClient.class);
-        try (var factory = adminFactory(source, quarantine)) {
-            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(sourceSettings(), quarantineSettings()))
+        try (var _ = adminFactory(source, quarantine)) {
+            var consumerSettings = sourceSettings();
+            var quarantineSettings = quarantineSettings();
+            assertThatThrownBy(() -> new KafkaTopicMetadataVerifier(consumerSettings, quarantineSettings))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("Required Kafka " + purpose + " topic metadata is unavailable")
                     .hasMessageContaining(causeName);

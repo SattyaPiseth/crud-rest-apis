@@ -103,8 +103,8 @@ public class LateAcknowledgmentTestConfiguration {
 
     public static final class LateAcknowledgmentInterceptor implements ProducerInterceptor<String, String> {
         @Override
-        public ProducerRecord<String, String> onSend(ProducerRecord<String, String> record) {
-            return record;
+        public ProducerRecord<String, String> onSend(ProducerRecord<String, String> sourceRecord) {
+            return sourceRecord;
         }
 
         @Override

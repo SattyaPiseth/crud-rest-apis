@@ -128,7 +128,7 @@ class KafkaOutboxPostgresIntegrationTests {
         var quarantineTopic = topicName("replay-quarantine");
         createTopics(sourceTopic, quarantineTopic);
         var groupId = groupName();
-        try (var firstContext = application(sourceTopic, quarantineTopic, groupId)) {
+        try (var _ = application(sourceTopic, quarantineTopic, groupId)) {
             insertOutboxEvent(publication());
             await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
                 assertThat(outboxState()).isEqualTo("PUBLISHED");
@@ -174,13 +174,13 @@ class KafkaOutboxPostgresIntegrationTests {
 
             try (var consumer = consumer(groupId)) {
                 consumer.subscribe(List.of(sourceTopic));
-                var record = pollRecord(consumer);
+                var sourceRecord = pollRecord(consumer);
                 var acknowledgment = org.mockito.Mockito.mock(Acknowledgment.class);
                 org.mockito.Mockito.doThrow(new org.apache.kafka.common.KafkaException("simulated ambiguous offset commit"))
                         .when(acknowledgment).acknowledge();
 
                 org.assertj.core.api.Assertions.assertThatThrownBy(() -> context
-                                .getBean(KafkaOutboxReceiptListener.class).receive(record, acknowledgment))
+                                .getBean(KafkaOutboxReceiptListener.class).receive(sourceRecord, acknowledgment))
                         .isInstanceOf(org.apache.kafka.common.KafkaException.class);
                 assertThat(receiptCount()).isEqualTo(1);
                 assertThat(committedOffset(groupId, sourceTopic)).isEqualTo(-1L);
@@ -359,7 +359,7 @@ class KafkaOutboxPostgresIntegrationTests {
         byte[] sourceKey;
         byte[] sourceValue;
 
-        try (var context = application(sourceTopic, quarantineTopic, groupId,
+        try (var _ = application(sourceTopic, quarantineTopic, groupId,
                 List.of(TENANT), List.of(UUID.randomUUID().toString()))) {
             insertOutboxEvent(publication());
             await().atMost(Duration.ofSeconds(20))
@@ -668,8 +668,8 @@ class KafkaOutboxPostgresIntegrationTests {
             consumer.subscribe(List.of(topic));
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
             while (System.nanoTime() < deadline && eventIds.size() < expectedCount) {
-                for (var record : consumer.poll(Duration.ofMillis(250))) {
-                    var envelope = new ObjectMapper().readTree(new String(record.value(), StandardCharsets.UTF_8));
+                for (var sourceRecord : consumer.poll(Duration.ofMillis(250))) {
+                    var envelope = new ObjectMapper().readTree(new String(sourceRecord.value(), StandardCharsets.UTF_8));
                     eventIds.add(envelope.get("eventId").asString());
                 }
             }

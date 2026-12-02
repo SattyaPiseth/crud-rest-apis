@@ -7,7 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.context.annotation.Bean;
@@ -18,6 +20,9 @@ import org.springframework.core.env.Environment;
 @Configuration(proxyBeanMethods = false)
 @Profile("secured")
 class SecuredEnvironmentConfiguration {
+    private SecuredEnvironmentConfiguration() {
+    }
+
     private static final String INVALID_CONFIGURATION =
             "Secured environment configuration is invalid; verify security settings without logging values";
     private static final String JAAS_PREFIX =
@@ -136,35 +141,36 @@ class SecuredEnvironmentConfiguration {
             if (!"postgresql".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
                     || uri.getRawUserInfo() != null || uri.getRawFragment() != null) throw invalid();
 
-            int sslModeCount = 0;
-            int rootCertificateCount = 0;
-            String sslMode = null;
-            String rootCertificate = null;
-            var query = uri.getRawQuery();
-            if (query != null) {
-                for (var parameter : query.split("&", -1)) {
-                    if (parameter.isEmpty()) throw invalid();
-                    int separator = parameter.indexOf('=');
-                    var name = decode(separator < 0 ? parameter : parameter.substring(0, separator))
-                            .toLowerCase(Locale.ROOT);
-                    var value = decode(separator < 0 ? "" : parameter.substring(separator + 1));
-                    if (name.equals("user") || name.equals("password")) throw invalid();
-                    if (name.equals("sslmode")) {
-                        if (++sslModeCount > 1) throw invalid();
-                        sslMode = value;
-                    } else if (name.equals("sslrootcert")) {
-                        if (++rootCertificateCount > 1) throw invalid();
-                        rootCertificate = value;
-                    } else if (name.startsWith("ssl")) {
-                        throw invalid();
-                    }
-                }
-            }
-            if (sslModeCount != 1 || !"verify-full".equalsIgnoreCase(sslMode)
-                    || rootCertificateCount != 1 || rootCertificate == null || rootCertificate.isBlank()) throw invalid();
+            var tlsParameters = jdbcTlsParameters(uri.getRawQuery());
+            var rootCertificate = tlsParameters.get("sslrootcert");
+            if (!"verify-full".equalsIgnoreCase(tlsParameters.get("sslmode"))
+                    || rootCertificate == null || rootCertificate.isBlank()) throw invalid();
             var caPath = Path.of(rootCertificate);
             if (!isReadableFile(caPath)) throw invalid();
         } catch (RuntimeException _) {
+            throw invalid();
+        }
+    }
+
+    private static Map<String, String> jdbcTlsParameters(String query) {
+        var tlsParameters = new HashMap<String, String>();
+        if (query == null) return tlsParameters;
+        for (var parameter : query.split("&", -1)) {
+            if (parameter.isEmpty()) throw invalid();
+            int separator = parameter.indexOf('=');
+            var name = decode(separator < 0 ? parameter : parameter.substring(0, separator))
+                    .toLowerCase(Locale.ROOT);
+            var value = decode(separator < 0 ? "" : parameter.substring(separator + 1));
+            validateJdbcParameter(tlsParameters, name, value);
+        }
+        return tlsParameters;
+    }
+
+    private static void validateJdbcParameter(Map<String, String> tlsParameters, String name, String value) {
+        if (name.equals("user") || name.equals("password")) throw invalid();
+        if (name.equals("sslmode") || name.equals("sslrootcert")) {
+            if (tlsParameters.putIfAbsent(name, value) != null) throw invalid();
+        } else if (name.startsWith("ssl")) {
             throw invalid();
         }
     }

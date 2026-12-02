@@ -11,6 +11,17 @@ class OutboxReceiptFingerprintTests {
             """;
 
     @Test
+    void unavailableDigestFailsClosed() {
+        var envelope = OutboxEventEnvelope.parse(ENVELOPE, MAPPER);
+        try (var digests = org.mockito.Mockito.mockStatic(java.security.MessageDigest.class)) {
+            digests.when(() -> java.security.MessageDigest.getInstance("SHA-256"))
+                    .thenThrow(new java.security.NoSuchAlgorithmException("unavailable"));
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> OutboxReceiptFingerprint.of(envelope))
+                    .isInstanceOf(IllegalStateException.class).hasMessage("SHA-256 is unavailable");
+        }
+    }
+
+    @Test
     void canonicalV1FingerprintMatchesTheFixedDigestVector() {
         assertThat(OutboxReceiptFingerprint.of(OutboxEventEnvelope.parse(ENVELOPE, MAPPER)))
                 .isEqualTo("4c44bc5aea445fd99d5441c2a6d486c35060e3b58e1948c115848cd383a4a911");

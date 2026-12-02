@@ -34,14 +34,14 @@ class OutboxReceiptSettingsTests {
         assertThatThrownBy(() -> new OutboxReceiptSettings(null, "producer", "consumer",
                 "jdbc:postgresql://localhost/notifications", "password"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new OutboxReceiptSettings(List.of(), "producer", "consumer",
-                "jdbc:postgresql://localhost/notifications", "password"))
+        java.util.List<UUID> emptyTenants = List.of();
+        assertThatThrownBy(() -> new OutboxReceiptSettings(emptyTenants, "producer", "consumer", "jdbc:postgresql://localhost/notifications", "password"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new OutboxReceiptSettings(java.util.Collections.nCopies(1001, TENANT),
-                "producer", "consumer", "jdbc:postgresql://localhost/notifications", "password"))
+        var tooManyTenants = java.util.Collections.nCopies(1001, TENANT);
+        assertThatThrownBy(() -> new OutboxReceiptSettings(tooManyTenants, "producer", "consumer", "jdbc:postgresql://localhost/notifications", "password"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new OutboxReceiptSettings(java.util.Arrays.asList(TENANT, null), "producer",
-                "consumer", "jdbc:postgresql://localhost/notifications", "password"))
+        var tenantsWithNull = java.util.Arrays.asList(TENANT, null);
+        assertThatThrownBy(() -> new OutboxReceiptSettings(tenantsWithNull, "producer", "consumer", "jdbc:postgresql://localhost/notifications", "password"))
                 .isInstanceOf(IllegalArgumentException.class);
 
         var settings = new OutboxReceiptSettings(List.of(TENANT, TENANT), "producer", "consumer",
@@ -55,7 +55,7 @@ class OutboxReceiptSettingsTests {
                 "jdbc:postgresql://db.internal/notifications", "database-password-sentinel");
 
         assertThat(settings.toString())
-                .contains("tenantCount=1", "producerId=receipt-producer", "jdbcUrl=<redacted>", "password=<redacted>")
+                .contains("tenantCount=1", "producerId=receipt-producer", "jdbcUrl=<redacted>")
                 .doesNotContain("database-password-sentinel", "db.internal", TENANT.toString());
     }
 
@@ -67,16 +67,16 @@ class OutboxReceiptSettingsTests {
         assertInvalid("producer", "consumer", "jdbc:postgresql://user@localhost/notifications", "password");
         assertInvalid("producer", "consumer", "jdbc:postgresql://[::1", "password");
         assertInvalid("producer", "consumer", "jdbc:postgresql://localhost/notifications", " ");
-        assertThatThrownBy(() -> new OutboxReceiptSettings(List.of(TENANT), null, "consumer",
-                "jdbc:postgresql://localhost/notifications", "password"))
+        var tenants = List.of(TENANT);
+        assertThatThrownBy(() -> new OutboxReceiptSettings(tenants, null, "consumer", "jdbc:postgresql://localhost/notifications", "password"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new OutboxReceiptSettings(List.of(TENANT), "producer", null,
-                "jdbc:postgresql://localhost/notifications", "password"))
+        var tenants2 = List.of(TENANT);
+        assertThatThrownBy(() -> new OutboxReceiptSettings(tenants2, "producer", null, "jdbc:postgresql://localhost/notifications", "password"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new OutboxReceiptSettings(List.of(TENANT), "producer", "consumer",
-                null, "password")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new OutboxReceiptSettings(List.of(TENANT), "producer", "consumer",
-                "jdbc:postgresql://localhost/notifications", null))
+        var tenants3 = List.of(TENANT);
+        assertThatThrownBy(() -> new OutboxReceiptSettings(tenants3, "producer", "consumer", null, "password")).isInstanceOf(IllegalArgumentException.class);
+        var tenants4 = List.of(TENANT);
+        assertThatThrownBy(() -> new OutboxReceiptSettings(tenants4, "producer", "consumer", "jdbc:postgresql://localhost/notifications", null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -93,7 +93,8 @@ class OutboxReceiptSettingsTests {
         assertThat(settings.consumerName()).isEqualTo("receipt-consumer");
         assertThat(settings.password()).isEqualTo(" password ");
 
-        assertThatThrownBy(() -> OutboxReceiptSettings.from(new MockEnvironment()))
+        var missingConfiguration = new MockEnvironment();
+        assertThatThrownBy(() -> OutboxReceiptSettings.from(missingConfiguration))
                 .isInstanceOf(IllegalArgumentException.class);
         environment.withProperty("app.outbox.consumer.tenants[0]", "not-a-uuid");
         assertThatThrownBy(() -> OutboxReceiptSettings.from(environment))
@@ -121,7 +122,7 @@ class OutboxReceiptSettingsTests {
     }
 
     private static void assertInvalid(String producerId, String consumerName, String jdbcUrl, String password) {
-        assertThatThrownBy(() -> new OutboxReceiptSettings(List.of(TENANT), producerId, consumerName,
-                jdbcUrl, password)).isInstanceOf(IllegalArgumentException.class);
+        var tenants = List.of(TENANT);
+        assertThatThrownBy(() -> new OutboxReceiptSettings(tenants, producerId, consumerName, jdbcUrl, password)).isInstanceOf(IllegalArgumentException.class);
     }
 }

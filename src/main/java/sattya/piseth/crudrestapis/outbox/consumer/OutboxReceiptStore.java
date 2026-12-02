@@ -1,6 +1,5 @@
 package sattya.piseth.crudrestapis.outbox.consumer;
 
-import java.util.List;
 import java.util.Set;
 import javax.sql.DataSource;
 import com.zaxxer.hikari.HikariDataSource;
@@ -42,7 +41,7 @@ public final class OutboxReceiptStore implements AutoCloseable {
         this.consumerName = settings.consumerName();
     }
 
-    public ReceiptResult record(OutboxEventEnvelope envelope) {
+    public ReceiptResult recordReceipt(OutboxEventEnvelope envelope) {
         if (!tenants.contains(envelope.tenantId())) throw new UnauthorizedOutboxTenantException();
         var fingerprint = OutboxReceiptFingerprint.of(envelope);
         return transactions.execute(status -> {

@@ -43,7 +43,7 @@ public record OutboxEventEnvelope(UUID eventId, UUID tenantId, UUID aggregateId,
             return envelope;
         } catch (InvalidOutboxEnvelopeException invalid) {
             throw invalid;
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException _) {
             throw invalid(INVALID_ENVELOPE);
         }
     }
@@ -61,7 +61,7 @@ public record OutboxEventEnvelope(UUID eventId, UUID tenantId, UUID aggregateId,
             Instant.parse(string(payloadNode.get("occurredAt"), INVALID_PAYLOAD));
         } catch (InvalidOutboxEnvelopeException invalid) {
             throw invalid;
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException _) {
             throw invalid(INVALID_PAYLOAD);
         }
     }
@@ -78,7 +78,7 @@ public record OutboxEventEnvelope(UUID eventId, UUID tenantId, UUID aggregateId,
             var uuid = UUID.fromString(value);
             if (!uuid.toString().equalsIgnoreCase(value)) throw invalid(failureCode);
             return uuid;
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException _) {
             throw invalid(failureCode);
         }
     }
