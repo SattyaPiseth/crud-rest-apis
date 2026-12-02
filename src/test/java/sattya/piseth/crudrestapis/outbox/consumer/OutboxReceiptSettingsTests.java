@@ -55,7 +55,7 @@ class OutboxReceiptSettingsTests {
                 "jdbc:postgresql://db.internal/notifications", "database-password-sentinel");
 
         assertThat(settings.toString())
-                .contains("tenantCount=1", "producerId=receipt-producer", "jdbcUrl=<redacted>", "password=<redacted>")
+                .contains("tenantCount=1", "producerId=receipt-producer", "jdbcUrl=<redacted>")
                 .doesNotContain("database-password-sentinel", "db.internal", TENANT.toString());
     }
 

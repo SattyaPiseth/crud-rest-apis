@@ -28,7 +28,7 @@ record OutboxReceiptSettings(List<UUID> tenants, String producerId, String consu
     @Override
     public String toString() {
         return "OutboxReceiptSettings[tenantCount=" + tenants.size() + ", producerId=" + producerId
-                + ", consumerName=" + consumerName + ", jdbcUrl=<redacted>, password=<redacted>]";
+                + ", consumerName=" + consumerName + ", jdbcUrl=<redacted>]";
     }
 
     static OutboxReceiptSettings from(Environment environment) {

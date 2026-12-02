@@ -120,6 +120,80 @@ class SecuredEnvironmentConfigurationTests {
                 .withPropertyValues(toPropertyValues(properties));
     }
 
+    @Test
+    void rejectsMalformedScramCredentialsAndPrincipalBoundaries() throws IOException {
+        var valid = validProperties(temporaryFile("ca"), temporaryFile("truststore"));
+        var principalProperty = "app.outbox.kafka.security-principal";
+        var jaasProperty = "app.outbox.kafka.security-properties.sasl.jaas.config";
+        for (var principal : new String[]{"-first", "x".repeat(101), "user@realm", "user/name", "user name"}) {
+            assertRejected(valid, Map.of(principalProperty, principal, jaasProperty, jaas(principal, "secret")));
+        }
+        var principal = "azAZ09._:-";
+        var accepted = new LinkedHashMap<>(valid);
+        accepted.put(principalProperty, principal);
+        accepted.put(jaasProperty, jaas(principal, "!~"));
+        securedContext(accepted).run(application -> assertThat(application).hasNotFailed());
+
+        for (var malformed : new String[]{
+                "x".repeat(4097), jaas("producer-identity", "secret") + "extra",
+                "org.apache.kafka.common.security.scram.ScramLoginModule required username=\"producer-identity\";",
+                jaas("producer-identity", "secret\" password=\"second"),
+                jaas("", "secret"), jaas("-invalid", "secret"),
+                jaas("producer-identity", "space inside"), jaas("producer-identity", "nonascii\u007f"),
+                jaas("producer-identity", "quote\"inside"), jaas("producer-identity", "slash\\inside")}) {
+            assertRejected(valid, Map.of(jaasProperty, malformed));
+        }
+    }
+
+    @Test
+    void validatesExplicitTlsProtocolsAndTruststorePaths() throws IOException {
+        var valid = validProperties(temporaryFile("ca"), temporaryFile("truststore"));
+        var prefix = "app.outbox.kafka.security-properties.";
+        for (var protocols : new String[]{"TLSv1.2,TLSv1.2", "TLSv1.3,", ",TLSv1.3"}) {
+            assertRejected(valid, Map.of(prefix + "ssl.enabled.protocols", protocols));
+        }
+        for (var protocol : new String[]{"TLSv1.1", ""}) {
+            assertRejected(valid, Map.of(prefix + "ssl.protocol", protocol));
+        }
+        for (var path : new String[]{"relative.p12", "invalid\u0000path"}) {
+            assertRejected(valid, Map.of(prefix + "ssl.truststore.location", path));
+        }
+        var accepted = new LinkedHashMap<>(valid);
+        accepted.put(prefix + "ssl.protocol", "TLSv1.3");
+        securedContext(accepted).run(application -> assertThat(application).hasNotFailed());
+    }
+
+    @Test
+    void rejectsMalformedJdbcUrlsAndAmbiguousSecurityParameters() throws IOException {
+        var caFile = temporaryFile("ca");
+        var valid = validProperties(caFile, temporaryFile("truststore"));
+        var base = "jdbc:postgresql://localhost/acceptance";
+        var ca = URLEncoder.encode(caFile.toString(), StandardCharsets.UTF_8);
+        for (var url : new String[]{
+                "jdbc:mysql://localhost/acceptance", "jdbc:postgresql:///acceptance", base,
+                jdbcUrl(caFile) + "#fragment", jdbcUrl(caFile) + "&", jdbcUrl(caFile) + "&password=secret",
+                base + "?sslrootcert=" + ca, base + "?sslmode", base + "?sslmode=verify-full&sslrootcert=",
+                base + "?sslmode=verify-full&sslrootcert=%20", base + "?sslmode=verify-full&sslrootcert=relative.crt",
+                jdbcUrl(caFile) + "&SSLROOTCERT=" + ca, jdbcUrl(caFile) + "&sslmode=verify-full",
+                jdbcUrl(caFile) + "&sslRootCert=%GG"}) {
+            assertRejected(valid, Map.of("spring.datasource.url", url));
+        }
+        var accepted = new LinkedHashMap<>(valid);
+        accepted.put("app.api.enabled", "true");
+        accepted.put("spring.datasource.url", jdbcUrl(caFile) + "&ApplicationName=receipt&ordinaryFlag");
+        securedContext(accepted).run(application -> assertThat(application).hasNotFailed());
+    }
+
+    @Test
+    void failsClosedWhenCertificateReadFailsAfterFileValidation() throws IOException {
+        var caFile = temporaryFile("ca");
+        var valid = validProperties(caFile, temporaryFile("truststore"));
+        try (var files = org.mockito.Mockito.mockStatic(Files.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
+            files.when(() -> Files.newInputStream(caFile)).thenThrow(new IOException("unreadable certificate"));
+            assertRejected(valid);
+        }
+    }
+
     private void assertRejected(Map<String, String> base, Map<String, String> overrides) {
         var properties = new LinkedHashMap<>(base);
         properties.putAll(overrides);
