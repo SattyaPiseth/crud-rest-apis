@@ -3,7 +3,6 @@ package sattya.piseth.crudrestapis.outbox.kafka;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -74,10 +73,7 @@ public final class KafkaOutboxPublisher implements OutboxPublisher {
             var accepted = result.get(remaining, TimeUnit.NANOSECONDS);
             return accepted != null && accepted.getRecordMetadata().hasOffset()
                     ? PublicationOutcome.ACKNOWLEDGED : PublicationOutcome.UNKNOWN;
-        } catch (TimeoutException | CancellationException _) {
-            result.cancel(true);
-            return PublicationOutcome.UNKNOWN;
-        } catch (RuntimeException _) {
+        } catch (TimeoutException | RuntimeException _) {
             result.cancel(true);
             return PublicationOutcome.UNKNOWN;
         } catch (ExecutionException failure) {
