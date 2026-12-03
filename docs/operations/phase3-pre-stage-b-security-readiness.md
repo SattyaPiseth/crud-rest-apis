@@ -1,5 +1,11 @@
 # Phase 3 pre-Stage-B security readiness
 
+> Historical assessment from 2026-12-01. For the committed main baseline,
+> completed application hardening, Jenkins/Sonar evidence, and remaining
+> operator gates, use the [2026-12-03 reassessment](phase3-stage-b-reassessment-2026-12-03.md).
+> The older uncommitted-revision, test-count, and acknowledgment descriptions
+> below are retained as historical evidence, not current implementation status.
+
 **Assessment date:** 2026-12-01
 
 **Decision:** **NO-GO for Stage B deployment and secured-broker acceptance**
