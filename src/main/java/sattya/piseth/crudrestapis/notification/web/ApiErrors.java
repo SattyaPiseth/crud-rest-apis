@@ -36,12 +36,13 @@ public class ApiErrors extends ResponseEntityExceptionHandler {
                 .map(SQLException::getSQLState).filter(Objects::nonNull).filter(state -> state.matches("[A-Z0-9]{5}"))
                 .findFirst().orElse("none");
         // SQLSTATE takes precedence over broad wrapper types: constraint/auth/config errors are not transient.
-        boolean retryable = !sqlState.equals("none") ? retryableSqlState(sqlState)
-                : causes.stream().anyMatch(cause -> cause instanceof TransientDataAccessException
+        boolean retryable = sqlState.equals("none")
+                ? causes.stream().anyMatch(cause -> cause instanceof TransientDataAccessException
                         || cause instanceof DataAccessResourceFailureException
                         || cause instanceof jakarta.persistence.LockTimeoutException
                         || cause instanceof jakarta.persistence.QueryTimeoutException
-                        || cause instanceof PessimisticLockException);
+                        || cause instanceof PessimisticLockException)
+                : retryableSqlState(sqlState);
         var id = UUID.randomUUID().toString();
         // Never log exception messages, causes, SQL parameters, JWTs, or database row detail.
         var category = exception == null ? "unknown" : exception.getClass().getSimpleName();

@@ -35,7 +35,7 @@ public abstract class TenantEntity {
         return tenantId;
     }
 
-    public final void requireSameTenant(TenantEntity other) {
+    public void requireSameTenant(TenantEntity other) {
         if (!tenantId.equals(Objects.requireNonNull(other, "related entity").getTenantId())) {
             throw new IllegalArgumentException("Related entities must belong to the same tenant");
         }

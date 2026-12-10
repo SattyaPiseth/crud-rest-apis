@@ -20,6 +20,7 @@ import tools.jackson.databind.ObjectMapper;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -113,7 +114,7 @@ class KafkaOutboxReceiptListenerTests {
     void quarantineFailureLeavesTheSourceOffsetUnacknowledged() {
         var store = mock(OutboxReceiptStore.class);
         var quarantine = mock(KafkaOutboxQuarantinePublisher.class);
-        org.mockito.Mockito.doThrow(new QuarantinePublicationException())
+        doThrow(new QuarantinePublicationException())
                 .when(quarantine).publish(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString());
         var acknowledgment = mock(Acknowledgment.class);
         var listener = listener(store, quarantine);
@@ -145,7 +146,7 @@ class KafkaOutboxReceiptListenerTests {
         when(store.record(org.mockito.ArgumentMatchers.any())).thenReturn(OutboxReceiptStore.ReceiptResult.CREATED);
         var quarantine = mock(KafkaOutboxQuarantinePublisher.class);
         var acknowledgment = mock(Acknowledgment.class);
-        org.mockito.Mockito.doThrow(new org.apache.kafka.common.KafkaException("simulated ambiguous commit"))
+        doThrow(new org.apache.kafka.common.KafkaException("simulated ambiguous commit"))
                 .when(acknowledgment).acknowledge();
         var metrics = new SimpleMeterRegistry();
         var listener = listener(store, quarantine, metrics);

@@ -95,7 +95,7 @@ public class LateAcknowledgmentTestConfiguration {
             acknowledged.countDown();
             try {
                 release.await();
-            } catch (InterruptedException interrupted) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
         }
