@@ -140,7 +140,8 @@ shutdown shortcut.
 Monitor bounded metrics without tenant/event labels: `outbox.attempts` by outcome,
 `outbox.consumer.receipts` by result, `outbox.consumer.offset.commit.failed`,
 `outbox.consumer.database.retries`, `outbox.consumer.database.retry.exhausted`,
-`outbox.consumer.quarantine.attempts`, `outbox.consumer.quarantine.failed`,
+`outbox.consumer.quarantine.attempts`, `outbox.consumer.quarantine.accepted`,
+`outbox.consumer.quarantine.failed`,
 `outbox.consumer.records.quarantined` by bounded failure code, and
 `outbox.consumer.partitions.revoked`. Alert on sustained `UNKNOWN`/retry outcomes, any
 database-retry exhaustion or quarantine failure, repeated offset-commit failures,
