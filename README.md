@@ -6,10 +6,13 @@ auditing, transactional in-app ingestion, and database-backed deduplication.
 The existing foundation provides transactional ingestion and an opt-in
 JWT-authorized REST API for ingestion and recipient inbox operations.
 
-**Phase 2: Reliable Asynchronous Event Processing using the Transactional Outbox Pattern.**
-Background workers automatically process committed events once explicitly enabled
-with an adapter and trusted tenant configuration. The framework remains disabled
-by default and is verified with simulated transport acknowledgment.
+**Phase 2 is implemented and archived; Phase 3 Kafka integration is implemented
+and awaiting secured infrastructure acceptance.** Background workers process
+committed events when explicitly enabled with an adapter and trusted tenant
+configuration. The Kafka publisher, receipt consumer, and quarantine publisher
+are implemented and tested against disposable Kafka/PostgreSQL containers.
+Integrations remain disabled by default. Those tests do not establish acceptance
+on the approved secured, replicated broker environment.
 
 The repository and Gradle project retain the name `crud-rest-apis`.
 
@@ -24,12 +27,18 @@ The repository and Gradle project retain the name `crud-rest-apis`.
 
 | Implemented | Remaining |
 |---|---|
-| Six domain entities and two deduplication receipt tables | Identity-provider deployment and token provisioning |
-| Tenant-aware foreign keys and ownership-scoped lookup | Kafka listener and real broker publication adapter |
-| Auditing and optimistic locking | Delivery workers, leases, retries, and provider adapters |
-| Idempotent ingestion and transport-independent event consumer | Verified destinations, templates, and delivery-attempt history |
-| Transactional outbox creation and recoverable publication framework | SSE, production load testing, and retention automation |
-| Preference persistence and enable/disable domain methods | Preference enforcement during ingestion or delivery |
+| Tenant-aware domain, auditing, optimistic locking, and deduplication receipts | Production identity, ingress, and operational deployment verification |
+| JWT-authorized REST API and documented local Google/Keycloak integration | Production identity/tenant provisioning and lifecycle operations |
+| Idempotent ingestion and recipient inbox operations | Verified destinations, templates, and delivery-attempt history |
+| Transactional outbox worker with claims, leases, fencing, retries, and recovery | Email/push delivery workers and provider adapters |
+| Kafka publication, receipt deduplication, quarantine, and ordered offset handling | Secured Kafka/PostgreSQL acceptance: OpenSpec tasks 1.5 and 2.4 |
+| Opt-in secured Kafka/JDBC configuration validation and redacted diagnostics | Real TLS/SASL, principal/ACL, and replicated-durability evidence |
+| Preference persistence and enable/disable domain methods | Preference enforcement, SSE, production load testing, and retention automation |
+
+See the [current Stage B reassessment](docs/operations/phase3-stage-b-reassessment-2026-12-03.md)
+for the verified main revision, evidence limits, required operator inputs, and
+the plan to close the two remaining Phase 3 tasks. Stage B deployment and full
+Phase 3 acceptance remain **NO-GO** until approvals and secured evidence exist.
 
 The REST API supports notification creation/replay, inbox listing and retrieval,
 and version-checked read/archive updates. HTTP remains denied by default; enable
@@ -57,8 +66,12 @@ setup; see the [identity broker guide](docs/development/identity-broker.md).
   tenant recipient. Preference filtering and its all-opted-out policy remain
   future work; email/push delivery is also not implemented.
 
-The outbox worker supports claims, leases, fencing, and bounded retries, but no
-real broker adapter is shipped. See the [outbox guide](docs/development/outbox-publication.md).
+The outbox worker supports claims, leases, fencing, and bounded retries. Its
+Kafka adapter validates broker acknowledgment metadata; the receipt consumer
+persists a tenant-scoped receipt before acknowledging the source offset, and
+poison records require confirmed quarantine acceptance before offset progress.
+See the [outbox guide](docs/development/outbox-publication.md) and
+[Kafka operations guide](docs/operations/kafka-outbox.md).
 These guarantees do not imply end-to-end
 exactly-once delivery. See the [ingestion guide](docs/development/idempotent-ingestion.md)
 for authorization requirements, retention, transaction boundaries, and retries.

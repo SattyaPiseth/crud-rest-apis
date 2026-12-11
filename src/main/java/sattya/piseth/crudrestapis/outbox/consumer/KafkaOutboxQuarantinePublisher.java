@@ -83,11 +83,11 @@ public final class KafkaOutboxQuarantinePublisher {
                 metrics.quarantineAccepted();
                 return true;
             }
-        } catch (InterruptedException interrupted) {
+        } catch (InterruptedException _) {
             sent.cancel(true);
             Thread.currentThread().interrupt();
             throw new QuarantinePublicationException();
-        } catch (ExecutionException | TimeoutException | RuntimeException failure) {
+        } catch (ExecutionException | TimeoutException | RuntimeException _) {
             if (sent != null) sent.cancel(true);
         }
         return false;

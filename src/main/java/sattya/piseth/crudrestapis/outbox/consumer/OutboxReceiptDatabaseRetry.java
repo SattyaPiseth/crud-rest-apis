@@ -9,13 +9,13 @@ import org.springframework.dao.TransientDataAccessException;
 final class OutboxReceiptDatabaseRetry {
     private OutboxReceiptDatabaseRetry() {}
 
-    static OutboxReceiptStore.ReceiptResult record(OutboxReceiptStore store, OutboxEventEnvelope envelope,
+    static OutboxReceiptStore.ReceiptResult recordReceipt(OutboxReceiptStore store, OutboxEventEnvelope envelope,
                                                     KafkaReceiptConsumerSettings settings,
                                                     OutboxConsumerMetrics metrics) {
         long backoffMs = settings.databaseInitialBackoff().toMillis();
         for (int attempt = 1; ; attempt++) {
             try {
-                return store.record(envelope);
+                return store.recordReceipt(envelope);
             } catch (DataIntegrityViolationException integrityFailure) {
                 throw integrityFailure;
             } catch (DataAccessException failure) {

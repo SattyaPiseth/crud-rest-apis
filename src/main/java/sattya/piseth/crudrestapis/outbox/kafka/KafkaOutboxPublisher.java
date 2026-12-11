@@ -56,10 +56,10 @@ public final class KafkaOutboxPublisher implements OutboxPublisher {
             return PublicationOutcome.PERMANENT;
 
         var deadline = System.nanoTime() + timeout.toNanos();
-        var record = new ProducerRecord<>(topic, key, value);
+        var sourceRecord = new ProducerRecord<>(topic, key, value);
         final java.util.concurrent.CompletableFuture<SendResult<String, String>> result;
         try {
-            result = kafkaTemplate.send(record);
+            result = kafkaTemplate.send(sourceRecord);
         } catch (RuntimeException failure) {
             return classify(failure);
         }
@@ -71,7 +71,7 @@ public final class KafkaOutboxPublisher implements OutboxPublisher {
         }
         try {
             var accepted = result.get(remaining, TimeUnit.NANOSECONDS);
-            return accepted != null && accepted.getRecordMetadata() != null
+            return accepted != null && accepted.getRecordMetadata().hasOffset()
                     ? PublicationOutcome.ACKNOWLEDGED : PublicationOutcome.UNKNOWN;
         } catch (TimeoutException | RuntimeException _) {
             result.cancel(true);
